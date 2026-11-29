@@ -1587,7 +1587,7 @@
     detailEmbedCode.value =
       '<iframe src="' + embedOrigin() + '/embed/' + channel.id + '" ' +
       'style="width:100%;aspect-ratio:16/9;border:0;" ' +
-      'allow="autoplay; fullscreen" allowfullscreen loading="lazy"></iframe>';
+      'allow="autoplay *; fullscreen *" allowfullscreen loading="lazy"></iframe>';
 
     updatePreviewState(channel.isLive, channel.id);
 
