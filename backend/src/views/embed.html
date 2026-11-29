@@ -403,6 +403,7 @@
   function showOffline() {
     currentlyLive = false;
     playRequested = false;
+    fullscreenWhenReady = false;
     stopUiTimer();
     stopHeartbeat();
     broadcastStartedAt = null;
@@ -540,9 +541,13 @@
     thumbOverlay.src = lastLiveThumbnailUrl || lastCoverUrl || DEFAULT_POSTER;
     thumbOverlay.style.display = 'block';
     if (hasTitleOverlay) titleOverlay.style.display = 'block';
-    controlsBar.style.display = 'none';
-    bottomChrome.classList.add('no-controls');
+    // The bar shows over the thumbnail too, so viewers can go fullscreen
+    // (or set the volume) before pressing play. Its play button starts the
+    // stream just like the big one in the middle.
+    controlsBar.style.display = 'flex';
+    bottomChrome.classList.remove('no-controls');
     showControlsBar();
+    playPauseBtn.disabled = false;
     playPauseBtn.classList.add('paused');
     updateElapsedLabel();
     startUiTimer();
@@ -626,8 +631,13 @@
   // during the startup race, or during a quiet retry), start it the moment
   // the browser has enough data - covers both the hls.js/MSE path and the
   // native Safari HLS path, since both drive the same <video> element.
+  var fullscreenWhenReady = false;
   video.addEventListener('loadedmetadata', function () {
     if (playRequested) video.play().catch(function () {});
+    if (fullscreenWhenReady) {
+      fullscreenWhenReady = false;
+      try { video.webkitEnterFullscreen(); } catch (e) {}
+    }
   });
   // Native Safari HLS playback has no hls.js layer to retry through - if the
   // browser reports a media error while we still believe we're live, retry
@@ -699,6 +709,11 @@
     } else if (wrap.webkitRequestFullscreen) {
       // Older desktop Safari.
       wrap.webkitRequestFullscreen();
+    } else if (video.webkitEnterFullscreen && !playRequested) {
+      // iPhone on the thumbnail: only a playing video can go fullscreen
+      // there, so start the stream and go fullscreen once it's ready.
+      fullscreenWhenReady = true;
+      startPlayback();
     } else if (video.webkitEnterFullscreen) {
       // iPhone Safari has no element Fullscreen API at all (unlike iPad,
       // which behaves like desktop Safari above) - the <video> itself is
