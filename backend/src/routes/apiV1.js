@@ -86,6 +86,21 @@ router.post('/passes', (req, res) => {
   });
 });
 
+// "Stop watching on other devices": the viewer's other devices stop
+// straight away, so they can start watching on this one. Optionally one
+// match only.
+router.post('/viewers/:viewerId/stop', (req, res) => {
+  const db = readDb();
+  const channelIds = new Set(Object.values(db.channels || {}).filter((c) => c.owner === req.apiAccount).map((c) => c.id));
+  let matchId = null;
+  if (req.body && req.body.matchId !== undefined) {
+    const match = clubApi.findMatch(db, req.apiAccount, req.body.matchId);
+    if (!match) return res.status(404).json({ error: 'Match not found' });
+    matchId = match.id;
+  }
+  res.json({ stopped: clubPass.stopViewer(channelIds, req.params.viewerId, matchId) });
+});
+
 router.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
 module.exports = router;

@@ -25,6 +25,10 @@ const TICKET_MS = 5 * MINUTE;
 // renewing - the built-in iPhone player keeps requesting the playlist
 // address it started with, so it can't pick up a new ticket.
 const SESSION_IDLE_MS = 3 * MINUTE;
+// The player checks in this often, so a device that vanishes (phone off,
+// browser closed) stops counting as "watching" about a minute later.
+const RENEW_EVERY_MS = 30 * 1000;
+const DEVICE_IDLE_MS = 75 * 1000;
 const PASS_EARLY_MS = 2 * HOUR;
 const PASS_AFTER_STREAM_MS = 2 * HOUR;
 // When the match's stream never ran (or its end wasn't seen), a pass runs
@@ -92,21 +96,49 @@ function checkPass(token, channelId, now = Date.now()) {
 
 // ---- Tickets and sessions ----
 
-const sessions = new Map(); // sid -> { channelId, matchId, viewerId, renewedAt }
+const sessions = new Map(); // sid -> { channelId, matchId, viewerId, renewedAt, stopped }
 
 function pruneSessions(now) {
   sessions.forEach((s, sid) => { if (now - s.renewedAt > SESSION_IDLE_MS) sessions.delete(sid); });
 }
 
-// A new ticket for a checked pass. `sid` continues an existing session.
+// A new ticket for a checked pass, or { refused } - 'stopped' (this device
+// was stopped from the club site) or 'other-device' (the viewer is already
+// watching this match somewhere else). `sid` continues an existing session.
 function issueTicket(check, sid) {
   const now = Date.now();
   pruneSessions(now);
   const existing = sid && sessions.get(sid);
-  const id = existing && existing.matchId === check.match.id && existing.viewerId === check.pass.u ? sid : crypto.randomUUID();
-  sessions.set(id, { channelId: check.channel.id, matchId: check.match.id, viewerId: check.pass.u, renewedAt: now });
+  if (existing && existing.stopped) return { refused: 'stopped' };
+  const same = existing && existing.matchId === check.match.id && existing.viewerId === check.pass.u;
+  const id = same ? sid : crypto.randomUUID();
+
+  // One device at a time: refused while another session for this viewer and
+  // match has checked in recently.
+  for (const [otherId, s] of sessions) {
+    if (otherId !== id && !s.stopped && s.channelId === check.channel.id && s.matchId === check.match.id
+      && s.viewerId === check.pass.u && now - s.renewedAt <= DEVICE_IDLE_MS) {
+      return { refused: 'other-device' };
+    }
+  }
+
+  sessions.set(id, { channelId: check.channel.id, matchId: check.match.id, viewerId: check.pass.u, renewedAt: now, stopped: false });
   const ticket = sign('ticket', { c: check.channel.id, m: check.match.id, u: check.pass.u, s: id, e: now + TICKET_MS });
-  return { ticket, sid: id, expiresInMs: TICKET_MS };
+  return { ticket, sid: id, renewInMs: RENEW_EVERY_MS };
+}
+
+// The club site's "Stop watching on other devices": ends every session for
+// this viewer on these channels (one match, or all), so they can start
+// watching where they are. Returns how many it stopped.
+function stopViewer(channelIds, viewerId, matchId) {
+  let stopped = 0;
+  sessions.forEach((s) => {
+    if (!s.stopped && channelIds.has(s.channelId) && s.viewerId === viewerId && (!matchId || s.matchId === matchId)) {
+      s.stopped = true;
+      stopped += 1;
+    }
+  });
+  return stopped;
 }
 
 // The ticket's contents if it's good for this channel right now, else null.
@@ -114,8 +146,9 @@ function issueTicket(check, sid) {
 function checkTicket(token, channelId, now = Date.now()) {
   const t = verify('ticket', token);
   if (!t || t.c !== channelId) return null;
-  if (t.e >= now) return t;
   const session = sessions.get(t.s);
+  if (session && session.stopped) return null;
+  if (t.e >= now) return t;
   return session && now - session.renewedAt <= SESSION_IDLE_MS ? t : null;
 }
 
@@ -137,6 +170,7 @@ module.exports = {
   passWindow,
   checkPass,
   issueTicket,
+  stopViewer,
   checkTicket,
   ticketMatchesStream,
   segmentCode,

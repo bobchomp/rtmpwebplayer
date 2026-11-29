@@ -31,6 +31,20 @@ function refusal(check, owner) {
   if (check.reason === 'expired') {
     return Object.assign(base, { code: 'expired', message: `Your pass for ${check.match.title} has run out.` });
   }
+  if (check.reason === 'other-device') {
+    return Object.assign(base, {
+      code: 'other-device',
+      message: 'This account is already watching the stream elsewhere. Please stop watching on your other device before continuing here.',
+      linkText: 'Back to the club site',
+    });
+  }
+  if (check.reason === 'stopped') {
+    return Object.assign(base, {
+      code: 'stopped',
+      message: 'You started watching on another device, so the stream has stopped here.',
+      linkText: 'Back to the club site',
+    });
+  }
   if (check.reason === 'other-match') {
     return Object.assign(base, {
       code: 'other-match',
@@ -69,7 +83,10 @@ router.post('/ticket', (req, res) => {
     return res.status(403).json({ error: refusal(check, owner) });
   }
   const issued = clubPass.issueTicket(check, typeof sid === 'string' ? sid : null);
-  res.json({ ticket: issued.ticket, sid: issued.sid, renewInMs: Math.round(issued.expiresInMs / 2) });
+  if (issued.refused) {
+    return res.status(403).json({ error: refusal(Object.assign({}, check, { reason: issued.refused }), check.channel.owner) });
+  }
+  res.json({ ticket: issued.ticket, sid: issued.sid, renewInMs: issued.renewInMs });
 });
 
 module.exports = { router, refusal, refusalPage };

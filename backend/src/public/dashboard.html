@@ -290,7 +290,7 @@
   </div>
 
   <div id="api-view" class="hidden">
-    <p class="info-banner">Your club site's server uses this to create matches and give each viewer a pass. The one-device rule arrives in the next stage.</p>
+    <p class="info-banner">Your club site's server uses this to create matches and give each viewer a pass.</p>
 
     <section class="panel api-panel">
       <div class="bottom-panel-header">
@@ -409,12 +409,29 @@ export default async function MatchPage({ params }) {
 }</code></pre>
       <p>A pass works from 2 hours before kick-off until 2 hours after the stream ends. The player only appears on the domains listed under <b>Club site</b> above, so add yours there first. Without a valid pass, the player shows the message above with a link to the club site.</p>
 
+      <h4>One device at a time</h4>
+      <p>A viewer can watch a match on one device at a time. A second device gets: "This account is already watching the stream elsewhere. Please stop watching on your other device before continuing here." A device that's switched off or closed stops counting about a minute later.</p>
+      <p>To let them switch straight away, give them a <b>Stop watching on other devices</b> button that calls <code>POST /viewers/:viewerId/stop</code>, then reloads the match page. Send <code>{ matchId }</code> to stop one match only. Returns <code>{ stopped }</code>, how many devices it stopped. Those devices show "You started watching on another device, so the stream has stopped here."</p>
+      <pre><code>// app/matches/[id]/actions.ts
+'use server';
+import { revalidatePath } from 'next/cache';
+import { rwp } from '@/lib/rwp';
+
+export async function stopOtherDevices(matchId: string) {
+  const member = await getSignedInMember();
+  await rwp(`/viewers/${encodeURIComponent(member.id)}/stop`, {
+    method: 'POST',
+    body: JSON.stringify({ matchId }),
+  });
+  revalidatePath(`/matches/${matchId}`);
+}</code></pre>
+
       <h4>List matches</h4>
       <p><code>GET /matches</code>, or <code>GET /matches?channelId=…</code> for one channel. <code>GET /matches/:id</code> gets one.</p>
 
       <h4>Errors</h4>
       <p>A failed call returns a status code and <code>{ error }</code> saying what's wrong: 400 for a bad field, 401 for a missing or revoked key, 404 for an unknown match, 409 if a match ID is already used.</p>
-      <p>A pass is checked when the player opens, and again every few minutes while it plays, so a copied link soon stops working.</p>
+      <p>A pass is checked when the player opens, and again every 30 seconds while it plays, so a copied link soon stops working.</p>
     </section>
   </div>
 

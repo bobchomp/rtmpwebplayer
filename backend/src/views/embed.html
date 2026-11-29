@@ -264,7 +264,7 @@
         }
         clubTicket = res.body.ticket;
         clubSid = res.body.sid;
-        scheduleTicket(res.body.renewInMs || 120000);
+        scheduleTicket(res.body.renewInMs || 30000);
         return true;
       })
       .catch(function () {
@@ -767,6 +767,12 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (!data) return;
+        // API mode: the ticket stopped working between renewals (stopped
+        // from another device, or the pass ran out) - find out why now.
+        if (clubPass && data.ticketOk === false) {
+          getTicket();
+          return;
+        }
         if (isWatchPage) renderWatchInfo(data);
         lastCoverUrl = data.coverUrl;
         lastLiveThumbnailUrl = data.liveThumbnailUrl;

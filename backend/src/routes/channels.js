@@ -10,6 +10,7 @@ const plays = require('../plays');
 const streamSessions = require('../streamSessions');
 const liveOutputs = require('../liveOutputs');
 const clubApi = require('../clubApi');
+const clubPass = require('../clubPass');
 const streamHealth = require('../streamHealth');
 const recordings = require('../recordings');
 const recordingSessions = require('../recordingSessions');
@@ -585,6 +586,11 @@ router.get('/:id/status', (req, res) => {
     lastLiveAt: channel.lastLiveAt,
     coverUrl: channel.activeCoverImage ? `/uploads/${channel.activeCoverImage}` : null,
     liveThumbnailUrl: channel.activeLiveThumbnail ? `/uploads/${channel.activeLiveThumbnail}` : null,
+    // API mode: false when the player's ticket stopped working (stopped
+    // from another device, say), so it checks why straight away.
+    ...(clubApi.isApiMode(channel) && req.query.ticket
+      ? { ticketOk: !!clubPass.checkTicket(req.query.ticket, channel.id) }
+      : {}),
   });
 });
 
