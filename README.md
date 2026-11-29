@@ -172,7 +172,7 @@ Paste the embed code from the dashboard into your website's HTML, e.g.:
 <iframe
   src="https://stream.example.com/embed/<channel-id>"
   style="width:100%;aspect-ratio:16/9;border:0;"
-  allow="autoplay; fullscreen"
+  allow="autoplay *; fullscreen *"
   allowfullscreen
   loading="lazy">
 </iframe>
