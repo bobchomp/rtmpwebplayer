@@ -336,6 +336,16 @@
 
     <section class="panel api-panel api-docs">
       <h3>Documentation</h3>
+      <h4>Getting started</h4>
+      <ol class="api-steps">
+        <li>On the channel page, switch <b>Your website</b> to <b>API</b>.</li>
+        <li>Under <b>Club site</b> above, add the club site's domains and its link, and check the message.</li>
+        <li>Create an API key and put it in the club site's server settings.</li>
+        <li>Have the club site create each match with its kick-off time.</li>
+        <li>On a match page, check the viewer has paid, ask for a pass and show its player link.</li>
+        <li>Give viewers a <b>Stop watching on other devices</b> button.</li>
+      </ol>
+      <p>When you go live, the stream is matched to the match with the nearest kick-off. Check it on the channel page. On the Stats page, these viewers show with their viewer ID and the match they watched.</p>
       <p>Every call goes from the club site's server to <code id="api-base-url"></code>, with the key in the <code>Authorization</code> header. Requests and replies are JSON.</p>
       <pre><code>Authorization: Bearer rwp_your_key</code></pre>
       <p>Put the key in your Next.js project's <code>.env.local</code> as <code>RWP_API_KEY</code>, and only use it in server code: route handlers, server actions or server components.</p>
@@ -477,6 +487,8 @@ export async function stopOtherDevices(matchId: string) {
               <th>Title</th>
               <th>Description</th>
               <th>Platform</th>
+              <th class="stats-col-club">Viewer ID</th>
+              <th class="stats-col-club">Match</th>
               <th>Views</th>
               <th>Peak Live</th>
               <th>Avg Live</th>
@@ -720,6 +732,8 @@ export async function stopOtherDevices(matchId: string) {
     <td class="stats-col-title"></td>
     <td class="stats-col-description"></td>
     <td class="stats-col-platform"></td>
+    <td class="stats-col-club stats-col-viewer"></td>
+    <td class="stats-col-club stats-col-match"></td>
     <td class="stats-col-views"></td>
     <td class="stats-col-peak"></td>
     <td class="stats-col-avg"></td>

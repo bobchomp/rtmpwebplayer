@@ -32,6 +32,19 @@ const EXPORT_COLUMNS = [
   { header: 'First Play', key: 'firstPlayAt' },
 ];
 
+// API mode (club TV) rows also say which viewer and match. Only added when
+// the export has such rows, so other channels' exports are unchanged.
+const CLUB_COLUMNS = [
+  { header: 'Viewer ID', key: 'viewerId' },
+  { header: 'Match', key: 'matchTitle' },
+];
+
+function exportColumnsFor(rows) {
+  if (!rows.some((r) => r.viewerId)) return EXPORT_COLUMNS;
+  const at = EXPORT_COLUMNS.findIndex((c) => c.key === 'platformLabel') + 1;
+  return EXPORT_COLUMNS.slice(0, at).concat(CLUB_COLUMNS, EXPORT_COLUMNS.slice(at));
+}
+
 const PLATFORM_LABELS = { website: 'Website', youtube: 'YouTube', facebook: 'Facebook' };
 
 // Website rows are one-row-per-visitor, so each one counts as 1 view and
@@ -166,9 +179,10 @@ router.post('/platforms/refresh', requireAuth, async (req, res) => {
 router.get('/export.csv', requireAuth, (req, res) => {
   const rows = exportRows(req);
 
-  const lines = [EXPORT_COLUMNS.map((c) => csvField(c.header)).join(',')];
+  const columns = exportColumnsFor(rows);
+  const lines = [columns.map((c) => csvField(c.header)).join(',')];
   rows.forEach((p) => {
-    lines.push(EXPORT_COLUMNS.map((c) => csvField(p[c.key])).join(','));
+    lines.push(columns.map((c) => csvField(p[c.key])).join(','));
   });
 
   res.setHeader('Content-Type', 'text/csv');
@@ -187,7 +201,8 @@ router.get('/export.xlsx', requireAuth, async (req, res) => {
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Stats');
-  sheet.columns = EXPORT_COLUMNS.map((c) => ({
+  const columns = exportColumnsFor(rows);
+  sheet.columns = columns.map((c) => ({
     header: c.header,
     key: c.key,
     width: Math.max(c.header.length + 2, 16),
@@ -197,7 +212,7 @@ router.get('/export.xlsx', requireAuth, async (req, res) => {
 
   rows.forEach((p) => {
     const row = {};
-    EXPORT_COLUMNS.forEach((c) => {
+    columns.forEach((c) => {
       row[c.key] = EXCEL_DATE_KEYS.has(c.key) && p[c.key] ? new Date(p[c.key]) : p[c.key];
     });
     sheet.addRow(row);
@@ -254,14 +269,18 @@ router.get('/export.pdf', requireAuth, async (req, res) => {
   doc.fillColor('#000');
   doc.moveDown(1);
 
+  const columns = exportColumnsFor(rows);
   await doc.table(
     {
-      headers: EXPORT_COLUMNS.map((c) => c.header),
-      rows: rows.map((p) => EXPORT_COLUMNS.map((c) => (p[c.key] === null || p[c.key] === undefined ? '' : String(p[c.key])))),
+      headers: columns.map((c) => c.header),
+      rows: rows.map((p) => columns.map((c) => (p[c.key] === null || p[c.key] === undefined ? '' : String(p[c.key])))),
     },
     {
       // Must add up to no more than the landscape page's 782pt between margins.
-      columnsSize: [62, 55, 70, 85, 45, 32, 38, 40, 40, 62, 52, 50, 50, 62],
+      // The second set has room for Viewer ID and Match (after Platform).
+      columnsSize: columns.length === EXPORT_COLUMNS.length
+        ? [62, 55, 70, 85, 45, 32, 38, 40, 40, 62, 52, 50, 50, 62]
+        : [58, 55, 60, 60, 45, 50, 60, 32, 38, 40, 40, 56, 50, 40, 40, 58],
       prepareHeader: () => doc.fontSize(8).font('Helvetica-Bold'),
       prepareRow: () => doc.fontSize(8).font('Helvetica'),
     }

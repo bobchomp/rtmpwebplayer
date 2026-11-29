@@ -539,6 +539,35 @@ Before the direct YouTube/Facebook outputs, YouTube and Facebook view
 counts were imported from Restream. That import has been removed; rows it
 already brought in stay in the stats like any other.
 
+## Club TV: passes through an API
+
+A channel's **Your website** output can be switched from **HTML** (the embed
+code, open to anyone) to **API**, for a site that sells access, such as a
+football club's TV site. In API mode:
+
+- The embed and the Public Link stop showing the stream to anyone but you,
+  and the Public Link is hidden.
+- The club site's server, with an API key from the dashboard's **API** page,
+  creates matches and asks `POST /api/v1/passes` for a pass for one viewer
+  and one match. The pass's player link goes in an iframe on the match page.
+- A pass works from 2 hours before kick-off until 2 hours after that match's
+  stream ends, only inside the domains listed on the API page. Without one,
+  the player shows the club's message and a link to its site.
+- One device at a time per viewer and match. `POST /api/v1/viewers/:id/stop`
+  stops their other devices, for a "Stop watching on other devices" button.
+- Going live picks the match with the nearest kick-off; the channel page
+  shows it, with **Change**. Stats gain Viewer ID and Match columns for
+  these viewers.
+
+The API page holds the keys, the club site's domains, link and message, the
+matches, and full documentation with Next.js examples. How it works:
+`clubApi.js` (keys, settings, matches), `clubPass.js` (signed passes, short
+renewing tickets and the one-device sessions), `routes/apiV1.js` (the API),
+`routes/play.js` (tickets for the player). The playlist needs a ticket, but
+video chunks carry a per-broadcast code instead, so Cloudflare can still
+cache them for every viewer. Sessions are kept in memory, so avoid deploying
+during a match.
+
 ## Recording streams
 
 Turn on **Record streams** in a channel's detail page and every future

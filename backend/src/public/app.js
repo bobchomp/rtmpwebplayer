@@ -276,6 +276,8 @@
 
       statsTableBody.innerHTML = '';
       statsEmpty.classList.toggle('hidden', data.plays.length > 0);
+      // Viewer ID and Match only when there are API-mode (club TV) rows.
+      statsTableBody.closest('table').classList.toggle('show-club-cols', data.plays.some(function (p) { return p.viewerId; }));
       statsSelectedIds = {};
       statsCurrentPlayIds = data.plays.map(function (p) { return p.id; });
       data.plays.forEach(function (p) {
@@ -294,6 +296,8 @@
         row.querySelector('.stats-col-title').textContent = p.title;
         row.querySelector('.stats-col-description').textContent = p.description || '';
         row.querySelector('.stats-col-platform').textContent = p.platformLabel || '';
+        row.querySelector('.stats-col-viewer').textContent = p.viewerId || '';
+        row.querySelector('.stats-col-match').textContent = p.matchTitle || '';
         row.querySelector('.stats-col-views').textContent = p.views != null ? p.views : '';
         row.querySelector('.stats-col-peak').textContent = p.peakLiveViewers != null ? p.peakLiveViewers : '';
         row.querySelector('.stats-col-avg').textContent = p.avgLiveViewers != null ? p.avgLiveViewers : '';
