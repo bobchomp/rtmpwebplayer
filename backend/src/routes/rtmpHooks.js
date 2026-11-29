@@ -6,6 +6,7 @@ const recordingSessions = require('../recordingSessions');
 const { secretMatches } = require('../safeCompare');
 const streamSessions = require('../streamSessions');
 const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
+const clubApi = require('../clubApi');
 
 const router = express.Router();
 
@@ -80,6 +81,12 @@ router.post('/on_publish', (req, res) => {
       if (!freshChannel) return;
       freshChannel.isLive = true;
       freshChannel.lastLiveAt = new Date().toISOString();
+      // API mode: which match this stream is for (Change on the channel
+      // page corrects it).
+      if (clubApi.isApiMode(freshChannel)) {
+        const match = clubApi.pickMatch(freshDb, freshChannel);
+        freshChannel.currentMatchId = match ? match.id : null;
+      }
       writeDb(freshDb);
       streamSessions.start(channel.id);
     } catch (err) {

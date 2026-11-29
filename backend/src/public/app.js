@@ -10,6 +10,8 @@
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
+  var apiView = document.getElementById('api-view');
+  var apiBtn = document.getElementById('api-btn');
 
   var createForm = document.getElementById('create-form');
   var createChannelBtn = document.getElementById('create-channel-btn');
@@ -83,6 +85,7 @@
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
+    if (hash === '#/api') return { view: 'api' };
     return { view: 'list' };
   }
 
@@ -100,6 +103,7 @@
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
+    apiView.classList.add('hidden');
 
     if (r.view === 'detail') {
       detailView.classList.remove('hidden');
@@ -132,6 +136,10 @@
     } else if (r.view === 'stream-test') {
       document.title = 'Stream test - RTMP Web Player';
       streamTestView.classList.remove('hidden');
+    } else if (r.view === 'api') {
+      document.title = 'API - RTMP Web Player';
+      apiView.classList.remove('hidden');
+      loadApiPage();
     } else {
       document.title = 'Channels - RTMP Web Player';
       listView.classList.remove('hidden');
@@ -391,6 +399,9 @@
 
   var detailWebsiteToggle = document.getElementById('detail-website-toggle');
   var detailWebsiteHint = document.getElementById('detail-website-hint');
+  var detailWebsiteMode = document.getElementById('detail-website-mode');
+  var detailNowStreaming = document.getElementById('detail-now-streaming');
+  enhanceSelect(detailWebsiteMode);
   var websiteHtmlBtn = document.getElementById('website-html-btn');
   var websiteHtmlModalBackdrop = document.getElementById('website-html-modal-backdrop');
   var websiteHtmlCloseBtn = document.getElementById('website-html-close-btn');
@@ -1079,7 +1090,11 @@
     viewerGraphPanel.classList.toggle('hidden', !isLive);
     lastStreamPanel.classList.toggle('hidden', isLive);
     if (state === bottomState) return;
+    // Going live or offline on the same channel: re-render the outputs, so
+    // API mode's "Now streaming" line shows the match picked at go-live.
+    var sameChannel = bottomState && bottomState.split(':')[1] === String(currentChannelId);
     bottomState = state;
+    if (sameChannel) refreshChannelDetail();
     bottomPollCount = 0;
     bitrateHistory = [];
     lastSession = null;
@@ -1593,10 +1608,17 @@
 
     currentChannelMetadata = { title: channel.title || '', description: channel.description || '' };
 
+    var apiMode = channel.websiteMode === 'api';
+    detailWebsiteMode.value = apiMode ? 'api' : 'html';
+    detailWebsiteMode.syncAppSelect();
+    websiteHtmlBtn.classList.toggle('hidden', apiMode);
     detailWebsiteToggle.checked = channel.embedEnabled !== false;
-    detailWebsiteHint.textContent = channel.embedEnabled !== false
-      ? 'Click Website HTML for the code to paste into your website.'
-      : 'Off. The player on your website shows as offline, even while you\'re streaming. You can still watch here.';
+    detailWebsiteHint.textContent = channel.embedEnabled === false
+      ? 'Off. The player on your website shows as offline, even while you\'re streaming. You can still watch here.'
+      : apiMode
+        ? 'API mode: only viewers with a TV pass from your club site can watch.'
+        : 'Click Website HTML for the code to paste into your website.';
+    renderNowStreaming(channel);
 
     detailRecordingToggle.checked = !!channel.recordingEnabled;
     recordingContinueBanner.classList.add('hidden'); // reset on nav - pollLiveStatus re-shows it if still warranted
@@ -1606,6 +1628,8 @@
     detailOutputsList.innerHTML = '';
     detailOutputsEmpty.classList.toggle('hidden', outputs.length > 0);
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
+    // API mode: no Public Link, so nothing gets round the passes.
+    addOutputTypePublicLinkBtn.classList.toggle('hidden', apiMode);
     addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled);
     addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled);
     // Saved order first (see /output-order); anything not in it yet, such
@@ -1627,6 +1651,7 @@
         return;
       }
       var isPublicLink = output.type === 'public-link';
+      if (isPublicLink && apiMode) return;
       // Never rendered as visible text (screen shares, screenshots) - the
       // token in this URL is a real access-control secret now, same trust
       // level as a stream key, so it only ever leaves via the Copy button.
@@ -1942,6 +1967,24 @@
         .catch(function (err) { alert(err.message); });
     });
 
+    detailWebsiteMode.addEventListener('change', function () {
+      var toApi = detailWebsiteMode.value === 'api';
+      var question = toApi
+        ? 'Switch Your website to API? The embed code stops showing the stream, and only viewers with a TV pass from your club site can watch. The Public Link is hidden.'
+        : 'Switch Your website back to HTML? Anyone can watch through the embed code again, and TV passes stop being needed.';
+      if (!confirm(question)) {
+        detailWebsiteMode.value = toApi ? 'html' : 'api';
+        detailWebsiteMode.syncAppSelect();
+        return;
+      }
+      api('/api/channels/' + currentChannelId + '/website-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ websiteMode: detailWebsiteMode.value }),
+      })
+        .then(function () { refreshApiButton(); return refreshChannelDetail(); })
+        .catch(function (err) { alert(err.message); refreshChannelDetail(); });
+    });
+
     detailWebsiteToggle.addEventListener('change', function () {
       if (!detailWebsiteToggle.checked
         && !confirm('Switch off the player on your website? Visitors will see it as offline, even while you\'re streaming, until you switch it back on.')) {
@@ -2146,9 +2189,196 @@
       // than shown and refused when recording is off (RECORDINGS_ENABLED=false
       // or R2 not configured).
       document.getElementById('recording-toggle-panel').classList.toggle('hidden', !cfg.recordingsEnabled);
+      refreshApiButton();
       route();
     });
   }
+
+
+  // ===================== API mode (club TV) =====================
+
+  function refreshApiButton() {
+    api('/api/account/api/status')
+      .then(function (data) { apiBtn.classList.toggle('hidden', !data.enabled); })
+      .catch(function () {});
+  }
+
+  function formatWhen(iso) {
+    return iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  }
+
+  // The Your website row's "Now streaming" line, while an API-mode channel
+  // is live, with Change to pick a different match.
+  function renderNowStreaming(channel) {
+    var show = channel.websiteMode === 'api' && channel.isLive;
+    detailNowStreaming.classList.toggle('hidden', !show);
+    detailNowStreaming.innerHTML = '';
+    if (!show) return;
+    if (channel.currentMatch) {
+      detailNowStreaming.appendChild(document.createTextNode('Now streaming: '));
+      var b = document.createElement('b');
+      b.textContent = channel.currentMatch.title;
+      detailNowStreaming.appendChild(b);
+    } else {
+      detailNowStreaming.appendChild(document.createTextNode('No match found for this stream, so nobody can watch yet.'));
+    }
+    var change = document.createElement('button');
+    change.type = 'button';
+    change.className = 'secondary';
+    change.textContent = channel.currentMatch ? 'Change' : 'Choose a match';
+    change.addEventListener('click', function () { openMatchPicker(channel); });
+    detailNowStreaming.appendChild(change);
+  }
+
+  var matchPickerBackdrop = document.getElementById('match-picker-modal-backdrop');
+  var matchPickerList = document.getElementById('match-picker-list');
+  var matchPickerEmpty = document.getElementById('match-picker-empty');
+  document.getElementById('match-picker-cancel-btn').addEventListener('click', function () { matchPickerBackdrop.classList.add('hidden'); });
+
+  function openMatchPicker(channel) {
+    api('/api/account/api').then(function (data) {
+      var matches = data.matches.filter(function (m) { return m.channelId === channel.id; });
+      matchPickerList.innerHTML = '';
+      matchPickerList.classList.toggle('hidden', !matches.length);
+      matchPickerEmpty.classList.toggle('hidden', !!matches.length);
+      matches.forEach(function (m) {
+        var item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'add-output-type';
+        var text = document.createElement('span');
+        text.className = 'add-output-type-text';
+        var name = document.createElement('b');
+        name.textContent = m.title + (channel.currentMatch && channel.currentMatch.id === m.id ? ' (now)' : '');
+        var when = document.createElement('span');
+        when.textContent = 'Kick-off ' + formatWhen(m.kickoffAt);
+        text.appendChild(name);
+        text.appendChild(when);
+        item.appendChild(text);
+        item.addEventListener('click', function () {
+          api('/api/channels/' + channel.id + '/current-match', { method: 'PATCH', body: JSON.stringify({ matchId: m.id }) })
+            .then(function () { matchPickerBackdrop.classList.add('hidden'); return refreshChannelDetail(); })
+            .catch(function (err) { alert(err.message); });
+        });
+        matchPickerList.appendChild(item);
+      });
+      matchPickerBackdrop.classList.remove('hidden');
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  // ---- The API page ----
+
+  var apiKeysBody = document.getElementById('api-keys-body');
+  var apiKeysTable = document.getElementById('api-keys-table');
+  var apiKeysEmpty = document.getElementById('api-keys-empty');
+  var apiMatchesBody = document.getElementById('api-matches-body');
+  var apiMatchesEmpty = document.getElementById('api-matches-empty');
+  var apiDomainsInput = document.getElementById('api-domains-input');
+  var apiSiteUrlInput = document.getElementById('api-site-url-input');
+  var apiPiracyInput = document.getElementById('api-piracy-input');
+  var apiSettingsStatus = document.getElementById('api-settings-status');
+  document.getElementById('api-base-url').textContent = window.location.origin + '/api/v1';
+
+  function cell(row, text, mono) {
+    var td = document.createElement('td');
+    if (mono) {
+      var code = document.createElement('code');
+      code.textContent = text;
+      td.appendChild(code);
+    } else {
+      td.textContent = text;
+    }
+    row.appendChild(td);
+    return td;
+  }
+
+  function loadApiPage() {
+    return api('/api/account/api').then(function (data) {
+      apiKeysBody.innerHTML = '';
+      apiKeysTable.classList.toggle('hidden', !data.keys.length);
+      apiKeysEmpty.classList.toggle('hidden', !!data.keys.length);
+      data.keys.forEach(function (k) {
+        var row = document.createElement('tr');
+        cell(row, k.name);
+        cell(row, k.prefix + '…', true);
+        cell(row, formatWhen(k.createdAt));
+        cell(row, k.lastUsedAt ? formatWhen(k.lastUsedAt) : 'Never');
+        var revoke = document.createElement('button');
+        revoke.type = 'button';
+        revoke.className = 'secondary danger';
+        revoke.textContent = 'Revoke';
+        revoke.addEventListener('click', function () {
+          if (!confirm('Revoke "' + k.name + '"? Anything using it stops working straight away.')) return;
+          api('/api/account/api/keys/' + k.id, { method: 'DELETE' }).then(loadApiPage).catch(function (err) { alert(err.message); });
+        });
+        cell(row, '').appendChild(revoke);
+        apiKeysBody.appendChild(row);
+      });
+
+      apiDomainsInput.value = data.settings.domains.join(', ');
+      apiSiteUrlInput.value = data.settings.siteUrl;
+      apiPiracyInput.value = data.settings.piracyMessage;
+
+      apiMatchesBody.innerHTML = '';
+      apiMatchesEmpty.classList.toggle('hidden', !!data.matches.length);
+      data.matches.forEach(function (m) {
+        var row = document.createElement('tr');
+        cell(row, formatWhen(m.kickoffAt));
+        cell(row, m.title);
+        cell(row, m.id, true);
+        cell(row, m.channelName);
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'secondary danger';
+        del.textContent = 'Delete';
+        del.addEventListener('click', function () {
+          if (!confirm('Delete "' + m.title + '"? The club site would need to create it again.')) return;
+          api('/api/account/api/matches/' + encodeURIComponent(m.id), { method: 'DELETE' }).then(loadApiPage).catch(function (err) { alert(err.message); });
+        });
+        cell(row, '').appendChild(del);
+        apiMatchesBody.appendChild(row);
+      });
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  document.getElementById('api-settings-save-btn').addEventListener('click', function () {
+    apiSettingsStatus.classList.remove('error');
+    apiSettingsStatus.textContent = 'Saving...';
+    api('/api/account/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ domains: apiDomainsInput.value, siteUrl: apiSiteUrlInput.value, piracyMessage: apiPiracyInput.value }),
+    }).then(function () {
+      apiSettingsStatus.textContent = 'Saved';
+      return loadApiPage();
+    }).catch(function (err) {
+      apiSettingsStatus.classList.add('error');
+      apiSettingsStatus.textContent = err.message;
+    });
+  });
+
+  var newKeyBackdrop = document.getElementById('api-new-key-modal-backdrop');
+  var newKeyName = document.getElementById('api-new-key-name');
+  var keyShownBackdrop = document.getElementById('api-key-shown-modal-backdrop');
+  wireCopyButtons(keyShownBackdrop);
+  document.getElementById('api-new-key-btn').addEventListener('click', function () {
+    newKeyName.value = '';
+    newKeyBackdrop.classList.remove('hidden');
+    newKeyName.focus();
+  });
+  document.getElementById('api-new-key-cancel-btn').addEventListener('click', function () { newKeyBackdrop.classList.add('hidden'); });
+  document.getElementById('api-new-key-create-btn').addEventListener('click', function () {
+    api('/api/account/api/keys', { method: 'POST', body: JSON.stringify({ name: newKeyName.value }) })
+      .then(function (data) {
+        newKeyBackdrop.classList.add('hidden');
+        document.getElementById('api-key-shown-value').value = data.secret;
+        keyShownBackdrop.classList.remove('hidden');
+        return loadApiPage();
+      })
+      .catch(function (err) { alert(err.message); });
+  });
+  document.getElementById('api-key-shown-done-btn').addEventListener('click', function () {
+    document.getElementById('api-key-shown-value').value = '';
+    keyShownBackdrop.classList.add('hidden');
+  });
 
   // ===================== Help dropdown =====================
   var helpMenuBtn = document.getElementById('help-menu-btn');

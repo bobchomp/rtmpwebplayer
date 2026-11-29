@@ -36,6 +36,7 @@
       <a href="#/" id="channels-btn" class="secondary">Channels</a>
       <a href="#/recordings" id="recordings-btn" class="secondary">Recordings</a>
       <a href="#/stats" id="stats-btn" class="secondary">Stats</a>
+      <a href="#/api" id="api-btn" class="secondary hidden">API</a>
       <div class="help-menu">
         <button type="button" id="help-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
           Help <span class="help-menu-caret" aria-hidden="true">&#9662;</span>
@@ -288,6 +289,106 @@
     </div>
   </div>
 
+  <div id="api-view" class="hidden">
+    <p class="info-banner">Your club site's server uses this to create matches and give each viewer a pass. Passes and the player checks arrive in the next stage.</p>
+
+    <section class="panel api-panel">
+      <div class="bottom-panel-header">
+        <h3>API keys</h3>
+        <button type="button" class="secondary" id="api-new-key-btn">+ Create key</button>
+      </div>
+      <p class="hint">The club site's server sends a key with every call. Keep it on the server: never put it in a web page.</p>
+      <table class="api-table" id="api-keys-table">
+        <thead><tr><th>Name</th><th>Starts with</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+        <tbody id="api-keys-body"></tbody>
+      </table>
+      <p class="hint hidden" id="api-keys-empty">No keys yet. Create one for your club site.</p>
+    </section>
+
+    <section class="panel api-panel">
+      <h3>Club site</h3>
+      <div class="api-settings">
+        <label>Domains the player may appear on
+          <textarea class="prose-textarea" id="api-domains-input" rows="2" placeholder="clubtv.example.com, www.clubtv.example.com"></textarea>
+        </label>
+        <label>Club site link
+          <input type="text" id="api-site-url-input" placeholder="https://clubtv.example.com">
+        </label>
+        <label>Message for anyone watching without a pass
+          <textarea class="prose-textarea" id="api-piracy-input" rows="2" maxlength="500"></textarea>
+        </label>
+        <div class="api-settings-actions">
+          <span class="hint" id="api-settings-status"></span>
+          <button type="button" id="api-settings-save-btn">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel api-panel">
+      <h3>Matches</h3>
+      <p class="hint">Created by the club site. A stream picks the match whose kick-off is nearest, and you can change it on the channel page.</p>
+      <table class="api-table">
+        <thead><tr><th>Kick-off</th><th>Match</th><th>Match ID</th><th>Channel</th><th></th></tr></thead>
+        <tbody id="api-matches-body"></tbody>
+      </table>
+      <p class="hint hidden" id="api-matches-empty">No matches yet. The club site creates them through the API.</p>
+    </section>
+
+    <section class="panel api-panel api-docs">
+      <h3>Documentation</h3>
+      <p>Every call goes from the club site's server to <code id="api-base-url"></code>, with the key in the <code>Authorization</code> header. Requests and replies are JSON.</p>
+      <pre><code>Authorization: Bearer rwp_your_key</code></pre>
+      <p>Put the key in your Next.js project's <code>.env.local</code> as <code>RWP_API_KEY</code>, and only use it in server code: route handlers, server actions or server components.</p>
+      <pre><code>// lib/rwp.ts
+const BASE = process.env.RWP_API_BASE!; // shown above
+export async function rwp(path: string, init: RequestInit = {}) {
+  const res = await fetch(BASE + path, {
+    ...init,
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${process.env.RWP_API_KEY}`,
+      'Content-Type': 'application/json',
+      ...init.headers,
+    },
+  });
+  if (!res.ok &amp;&amp; res.status !== 204) {
+    throw new Error((await res.json()).error);
+  }
+  return res.status === 204 ? null : res.json();
+}</code></pre>
+
+      <h4>List your API-mode channels</h4>
+      <p><code>GET /channels</code> returns <code>{ channels: [{ id, name, isLive }] }</code>. Use a channel's <code>id</code> when creating matches.</p>
+      <pre><code>const { channels } = await rwp('/channels');</code></pre>
+
+      <h4>Create a match</h4>
+      <p><code>POST /matches</code> with your own match <code>id</code> (letters, numbers, - _ . or :), the <code>channelId</code>, a <code>title</code> and the <code>kickoffAt</code> time. Returns <code>{ match }</code>.</p>
+      <pre><code>await rwp('/matches', {
+  method: 'POST',
+  body: JSON.stringify({
+    id: 'fixture-2026-12-05',
+    channelId: 'the channel id',
+    title: 'Club vs Rivals',
+    kickoffAt: '2026-12-05T15:00:00Z',
+  }),
+});</code></pre>
+
+      <h4>Update or delete a match</h4>
+      <p><code>PATCH /matches/:id</code> with any of <code>title</code>, <code>kickoffAt</code> or <code>channelId</code>. <code>DELETE /matches/:id</code> removes it.</p>
+      <pre><code>await rwp('/matches/fixture-2026-12-05', {
+  method: 'PATCH',
+  body: JSON.stringify({ kickoffAt: '2026-12-05T17:30:00Z' }),
+});
+await rwp('/matches/fixture-2026-12-05', { method: 'DELETE' });</code></pre>
+
+      <h4>List matches</h4>
+      <p><code>GET /matches</code>, or <code>GET /matches?channelId=…</code> for one channel. <code>GET /matches/:id</code> gets one.</p>
+
+      <h4>Errors</h4>
+      <p>A failed call returns a status code and <code>{ error }</code> saying what's wrong: 400 for a bad field, 401 for a missing or revoked key, 404 for an unknown match, 409 if a match ID is already used.</p>
+    </section>
+  </div>
+
   <div id="stats-view" class="hidden">
     <section class="panel">
       <div class="stats-filters">
@@ -450,7 +551,12 @@
             <div class="output-info">
               <span class="output-name">Your website<span class="viewer-pill hidden" id="detail-website-viewers"></span></span>
               <span class="hint" id="detail-website-hint"></span>
+              <span class="hint now-streaming hidden" id="detail-now-streaming"></span>
             </div>
+            <select id="detail-website-mode" aria-label="How your website shows the stream">
+              <option value="html">HTML</option>
+              <option value="api">API</option>
+            </select>
             <label class="switch">
               <input type="checkbox" id="detail-website-toggle">
               <span class="switch-track"></span>
@@ -657,6 +763,44 @@
     </div>
     <div class="modal-actions">
       <button class="secondary" id="website-html-close-btn">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="api-new-key-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3>Create an API key</h3>
+    <label>Name
+      <input type="text" id="api-new-key-name" maxlength="60" placeholder="Club TV website">
+    </label>
+    <div class="modal-actions">
+      <button type="button" class="secondary" id="api-new-key-cancel-btn">Cancel</button>
+      <button type="button" id="api-new-key-create-btn">Create</button>
+    </div>
+  </div>
+</div>
+
+<div id="api-key-shown-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box modal-box-wide">
+    <h3>Your new API key</h3>
+    <p class="hint">Copy it now and put it in the club site's server settings. You won't be able to see it again: if it's lost, revoke it and create another.</p>
+    <div class="copy-row">
+      <input type="text" id="api-key-shown-value" readonly>
+      <button type="button" class="copy-btn" data-target="api-key-shown-value">Copy</button>
+    </div>
+    <div class="modal-actions">
+      <button type="button" id="api-key-shown-done-btn">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="match-picker-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3>Which match is this stream?</h3>
+    <div class="add-output-type-list" id="match-picker-list"></div>
+    <p class="hint hidden" id="match-picker-empty">No matches on this channel yet. The club site creates them through the API.</p>
+    <div class="modal-actions">
+      <button type="button" class="secondary" id="match-picker-cancel-btn">Cancel</button>
     </div>
   </div>
 </div>

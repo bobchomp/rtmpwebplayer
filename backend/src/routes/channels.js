@@ -9,6 +9,7 @@ const { requireAuth } = require('../authMiddleware');
 const plays = require('../plays');
 const streamSessions = require('../streamSessions');
 const liveOutputs = require('../liveOutputs');
+const clubApi = require('../clubApi');
 const streamHealth = require('../streamHealth');
 const recordings = require('../recordings');
 const recordingSessions = require('../recordingSessions');
@@ -120,7 +121,21 @@ router.get('/:id', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
-  res.json(channel);
+  // API mode: the match on air, for the "Now streaming" line.
+  const match = clubApi.currentMatch(db, channel);
+  res.json(Object.assign({}, channel, { currentMatch: match ? clubApi.publicMatch(match) : null }));
+});
+
+// Admin: API mode's Change button - which match this stream is for.
+router.patch('/:id/current-match', requireAuth, (req, res) => {
+  const db = readDb();
+  const channel = ownChannel(db, req);
+  if (!channel) return res.status(404).json({ error: 'Not found' });
+  const match = Object.values(db.matches || {}).find((m) => m.channelId === channel.id && m.externalId === (req.body && req.body.matchId));
+  if (!match) return res.status(400).json({ error: 'That match isn\'t on this channel' });
+  channel.currentMatchId = match.id;
+  writeDb(db);
+  res.json({ currentMatch: clubApi.publicMatch(match) });
 });
 
 // Admin: rename a channel
@@ -163,6 +178,14 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
   }
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
+  }
+  // HTML (the embed code) or API (club TV passes).
+  if (req.body.websiteMode === 'html' || req.body.websiteMode === 'api') {
+    channel.websiteMode = req.body.websiteMode;
+    if (channel.websiteMode === 'api' && channel.isLive && !clubApi.currentMatch(db, channel)) {
+      const match = clubApi.pickMatch(db, channel);
+      channel.currentMatchId = match ? match.id : null;
+    }
   }
   writeDb(db);
   res.json(channel);
@@ -262,6 +285,9 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
   }
 
   if (req.body && req.body.type === 'public-link') {
+    if (clubApi.isApiMode(channel)) {
+      return res.status(400).json({ error: 'A Public Link isn\'t available while Your website is in API mode' });
+    }
     if (channel.outputs.some((o) => o.type === 'public-link')) {
       return res.status(400).json({ error: 'This channel already has a public link' });
     }

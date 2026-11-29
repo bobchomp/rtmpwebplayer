@@ -85,9 +85,12 @@ function requestedByEmbed(req) {
 // "Your Website" switched off hides the stream from the embed player (it
 // looks offline), except for the channel's owner, so the dashboard preview
 // still works. The Public Link is a separate output and is unaffected.
+// API mode (the club TV feature): the plain embed shows nothing to anyone
+// but the owner; viewers watch through passes instead (routes/apiV1.js).
 function embedHiddenFor(req, channel, ownsChannel) {
-  return channel.embedEnabled === false && requestedByEmbed(req)
-    && !ownsChannel(channel, req.session && req.session.account);
+  const owner = ownsChannel(channel, req.session && req.session.account);
+  if (channel.websiteMode === 'api') return !owner;
+  return channel.embedEnabled === false && requestedByEmbed(req) && !owner;
 }
 
 module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor };
