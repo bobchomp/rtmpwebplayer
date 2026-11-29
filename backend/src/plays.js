@@ -88,7 +88,7 @@ function detectDeviceType(userAgent) {
 // is one per IP per service, so it can't say which page someone is on.
 const liveHeartbeats = new Map();
 
-function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
+function recordPlay({ channelId, ip, userAgent, source = 'website', club = null }) {
   ensureLoaded();
 
   const db = readDb();
@@ -117,12 +117,10 @@ function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
   // per service. Keyed off the existing row's own firstPlayAt (when its
   // service started) rather than its latestPlayAt, so it stays matched to
   // the same service for as long as that service runs.
-  const existing = plays.find(
-    (p) =>
-      p.channelId === channelId &&
-      p.ip === ip &&
-      serviceKey(new Date(p.firstPlayAt)) === serviceKey(nowDate)
-  );
+  // API mode (club): one row per viewer per match instead.
+  const existing = plays.find((p) => (club
+    ? p.channelId === channelId && p.viewerId === club.viewerId && p.matchId === club.matchId
+    : p.channelId === channelId && p.ip === ip && !p.viewerId && serviceKey(new Date(p.firstPlayAt)) === serviceKey(nowDate)));
 
   if (existing) {
     existing.latestPlayAt = nowIso;
@@ -131,7 +129,9 @@ function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
   }
 
   const geo = geoip.lookupIp(ip);
+  const match = club && (db.matches || {})[club.matchId];
   plays.push({
+    ...(club ? { viewerId: club.viewerId, matchId: club.matchId, matchTitle: match ? match.title : '' } : {}),
     id: crypto.randomUUID(),
     owner: channel.owner,
     channelId,

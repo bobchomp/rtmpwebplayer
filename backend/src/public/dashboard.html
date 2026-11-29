@@ -290,7 +290,7 @@
   </div>
 
   <div id="api-view" class="hidden">
-    <p class="info-banner">Your club site's server uses this to create matches and give each viewer a pass. Passes and the player checks arrive in the next stage.</p>
+    <p class="info-banner">Your club site's server uses this to create matches and give each viewer a pass. The one-device rule arrives in the next stage.</p>
 
     <section class="panel api-panel">
       <div class="bottom-panel-header">
@@ -381,11 +381,40 @@ export async function rwp(path: string, init: RequestInit = {}) {
 });
 await rwp('/matches/fixture-2026-12-05', { method: 'DELETE' });</code></pre>
 
+      <h4>Give a viewer a pass</h4>
+      <p><code>POST /passes</code> with the <code>matchId</code> and your <code>viewerId</code> for the person (a member number, say; never a name or email). Returns <code>{ pass: { playerUrl, validFrom, matchId, viewerId } }</code>.</p>
+      <p>Check the viewer has paid on your side first. Then put <code>playerUrl</code> in an iframe on the match page. Ask for a new pass each time the page loads, and don't cache or share it.</p>
+      <pre><code>// app/matches/[id]/page.tsx (a server component)
+import { redirect } from 'next/navigation';
+import { rwp } from '@/lib/rwp';
+
+export default async function MatchPage({ params }) {
+  const { id } = await params;
+  const member = await getSignedInMember(); // your own sign-in
+  if (!member || !(await hasPassFor(member, id))) redirect('/buy');
+
+  const { pass } = await rwp('/passes', {
+    method: 'POST',
+    body: JSON.stringify({ matchId: id, viewerId: member.id }),
+  });
+
+  return (
+    &lt;iframe
+      src={pass.playerUrl}
+      style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+      allow="autoplay; fullscreen"
+      allowFullScreen
+    /&gt;
+  );
+}</code></pre>
+      <p>A pass works from 2 hours before kick-off until 2 hours after the stream ends. The player only appears on the domains listed under <b>Club site</b> above, so add yours there first. Without a valid pass, the player shows the message above with a link to the club site.</p>
+
       <h4>List matches</h4>
       <p><code>GET /matches</code>, or <code>GET /matches?channelId=…</code> for one channel. <code>GET /matches/:id</code> gets one.</p>
 
       <h4>Errors</h4>
       <p>A failed call returns a status code and <code>{ error }</code> saying what's wrong: 400 for a bad field, 401 for a missing or revoked key, 404 for an unknown match, 409 if a match ID is already used.</p>
+      <p>A pass is checked when the player opens, and again every few minutes while it plays, so a copied link soon stops working.</p>
     </section>
   </div>
 

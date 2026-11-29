@@ -3,11 +3,12 @@
 // to the key's account. See clubApi.js, and the API page in the dashboard
 // for the documentation the club site's developer works from.
 //
-// Stage 1: channels and matches. Passes come next.
+// Channels, matches, and passes for viewers.
 
 const express = require('express');
 const clubApi = require('../clubApi');
 const { readDb } = require('../db');
+const clubPass = require('../clubPass');
 
 const router = express.Router();
 
@@ -56,6 +57,33 @@ router.patch('/matches/:id', (req, res) => {
 router.delete('/matches/:id', (req, res) => {
   if (!clubApi.deleteMatch(req.apiAccount, req.params.id)) return res.status(404).json({ error: 'Match not found' });
   res.status(204).end();
+});
+
+// A pass for one viewer and one match. viewerId is the club site's own ID
+// for the account (a member number, say), never a name or email.
+const VIEWER_ID = /^[A-Za-z0-9_.:@-]{1,100}$/;
+router.post('/passes', (req, res) => {
+  const { matchId, viewerId } = req.body || {};
+  if (typeof viewerId !== 'string' || !VIEWER_ID.test(viewerId)) {
+    return res.status(400).json({ error: 'viewerId is required: your ID for the viewer, up to 100 letters, numbers, - _ . : or @' });
+  }
+  const db = readDb();
+  const match = clubApi.findMatch(db, req.apiAccount, matchId);
+  if (!match) return res.status(404).json({ error: 'Match not found' });
+  const channel = db.channels[match.channelId];
+  if (!clubApi.isApiMode(channel)) return res.status(400).json({ error: 'That match\'s channel isn\'t in API mode' });
+
+  const token = clubPass.createPass(match, viewerId);
+  const host = process.env.PUBLIC_HOST ? `https://${process.env.PUBLIC_HOST}` : `${req.protocol}://${req.get('host')}`;
+  const window = clubPass.passWindow(db, match);
+  res.status(201).json({
+    pass: {
+      matchId: match.externalId,
+      viewerId,
+      playerUrl: `${host}/embed/${encodeURIComponent(channel.id)}?pass=${encodeURIComponent(token)}`,
+      validFrom: new Date(window.from).toISOString(),
+    },
+  });
 });
 
 router.use((req, res) => res.status(404).json({ error: 'Not found' }));

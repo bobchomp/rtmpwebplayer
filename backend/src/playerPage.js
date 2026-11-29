@@ -47,7 +47,9 @@ function buildPlayerHtml(channel, options = {}) {
     .replace(/__PAGE_TITLE__/g, () => escapeHtml(displayTitle))
     .replace(/__META_DESCRIPTION__/g, () => escapeHtml(description))
     .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channel.title || ''))
-    .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description));
+    .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description))
+    // API mode: the viewer's pass (null otherwise) - see clubPass.js.
+    .replace(/__PASS_JSON__/g, () => (options.pass ? escapeForInlineScript(options.pass) : 'null'));
 }
 
 module.exports = { buildPlayerHtml };

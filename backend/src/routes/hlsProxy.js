@@ -3,6 +3,7 @@ const { Readable } = require('stream');
 const { readDb } = require('../db');
 const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
+const clubPass = require('../clubPass');
 
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
@@ -31,8 +32,18 @@ router.get('/:channelId/:file', async (req, res) => {
   const channel = db.channels[channelId];
   if (!channel) return res.status(404).send('Not found');
 
-  // "Your Website" switched off: no video for the embed player.
-  if (embedHiddenFor(req, channel, ownsChannel)) return res.status(404).send('Not found');
+  // API mode: a chunk needs this broadcast's segment code (only a ticketed
+  // playlist hands it out), so it stays the same for every viewer and
+  // cacheable. The playlist itself needs a ticket (embedHiddenFor).
+  const apiChunk = channel.websiteMode === 'api' && file.endsWith('.ts');
+  if (apiChunk) {
+    if (!ownsChannel(channel, req.session && req.session.account) && req.query.s !== clubPass.segmentCode(channel)) {
+      return res.status(404).send('Not found');
+    }
+  } else if (embedHiddenFor(req, channel, ownsChannel)) {
+    // "Your Website" switched off, or no ticket in API mode: no video.
+    return res.status(404).send('Not found');
+  }
 
   const target = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}/${file}`;
 
@@ -65,7 +76,7 @@ router.get('/:channelId/:file', async (req, res) => {
     // broadcast's start time makes every session's segment URLs unique, so a
     // CDN can cache them for a long time with zero risk of ever serving a
     // stale one from a previous, unrelated stream.
-    const token = encodeURIComponent(channel.lastLiveAt || '');
+    const token = encodeURIComponent(channel.websiteMode === 'api' ? clubPass.segmentCode(channel) : (channel.lastLiveAt || ''));
     const text = await upstream.text();
     const rewritten = text
       .split('\n')

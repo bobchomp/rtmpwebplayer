@@ -26,6 +26,8 @@ const EXEMPT_PREFIXES = [
   '/embed/', '/watch/', '/live/', '/uploads/', '/vendor/', '/api/stats/track',
   // The club TV API: called by the club site's server with an API key.
   '/api/v1/',
+  // The player swapping its pass for a ticket.
+  '/api/play/',
 ];
 // The player's live/offline check (the viewer count route next to it stays
 // locked, and needs a login anyway).

@@ -89,7 +89,13 @@ function requestedByEmbed(req) {
 // but the owner; viewers watch through passes instead (routes/apiV1.js).
 function embedHiddenFor(req, channel, ownsChannel) {
   const owner = ownsChannel(channel, req.session && req.session.account);
-  if (channel.websiteMode === 'api') return !owner;
+  if (channel.websiteMode === 'api') {
+    if (owner) return false;
+    // The status poll sends it as ?ticket=, the playlist as ?t=.
+    const clubPass = require('./clubPass');
+    const t = clubPass.checkTicket(req.query.ticket || req.query.t, channel.id);
+    return !(t && clubPass.ticketMatchesStream(t, channel));
+  }
   return channel.embedEnabled === false && requestedByEmbed(req) && !owner;
 }
 

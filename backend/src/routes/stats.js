@@ -4,6 +4,8 @@ const PDFDocument = require('pdfkit-table');
 const { readDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const plays = require('../plays');
+const clubApi = require('../clubApi');
+const clubPass = require('../clubPass');
 const { currentAccount, ownsChannel } = require('../accounts');
 const statsTemplateExport = require('../statsTemplateExport');
 const platformStats = require('../platformStats');
@@ -93,11 +95,21 @@ router.post('/track', (req, res) => {
   const isAdmin = !!(req.session && req.session.isAdmin);
   const channelId = req.body && req.body.channelId;
   if (!isAdmin && typeof channelId === 'string' && channelId) {
+    // API mode: only a ticket for the match on air counts, and the row
+    // records which viewer and match it was.
+    const channel = readDb().channels[channelId];
+    let club = null;
+    if (clubApi.isApiMode(channel)) {
+      const t = clubPass.checkTicket(req.body.ticket, channelId);
+      if (!t || !clubPass.ticketMatchesStream(t, channel)) return res.status(204).end();
+      club = { viewerId: t.u, matchId: t.m };
+    }
     plays.recordPlay({
       channelId,
       ip: clientIp(req),
       userAgent: req.headers['user-agent'] || '',
       source: req.body.source === 'public-link' ? 'public-link' : 'website',
+      club,
     });
   }
   res.status(204).end();

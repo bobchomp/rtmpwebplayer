@@ -86,6 +86,7 @@ router.post('/on_publish', (req, res) => {
       if (clubApi.isApiMode(freshChannel)) {
         const match = clubApi.pickMatch(freshDb, freshChannel);
         freshChannel.currentMatchId = match ? match.id : null;
+        if (match) match.streamEndedAt = null;
       }
       writeDb(freshDb);
       streamSessions.start(channel.id);
@@ -107,6 +108,9 @@ router.post('/on_publish_done', (req, res) => {
     cancelPendingLive(channel.id);
     channel.isLive = false;
     channel.publishing = false;
+    // API mode: passes for this match last 2 hours from now.
+    const endedMatch = channel.currentMatchId && (db.matches || {})[channel.currentMatchId];
+    if (endedMatch) endedMatch.streamEndedAt = new Date().toISOString();
     // YouTube/Facebook broadcasts: kept for a short grace period so a quick
     // reconnect carries on in the same one, then ended (see liveOutputs.js).
     const finishes = (channel.outputs || []).map((output) => endOutput(channel, output, 'Stream stopped')).filter(Boolean);

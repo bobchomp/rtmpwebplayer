@@ -229,6 +229,79 @@
     return manifestBaseUrl + '?_=' + Date.now();
   }
 
+  // API mode (club TV): the viewer's pass, swapped for a short ticket that
+  // the playlist and status requests carry and that renews while the page
+  // is open. null for an ordinary embed. See backend/src/clubPass.js.
+  var clubPass = __PASS_JSON__;
+  var clubTicket = null;
+  var clubSid = null;
+  var clubRenewTimer = null;
+  var clubRefused = false;
+
+  function withTicket(url, name) {
+    if (!clubTicket) return url;
+    return url + (url.indexOf('?') === -1 ? '?' : '&') + name + '=' + encodeURIComponent(clubTicket);
+  }
+
+  function scheduleTicket(ms) {
+    if (clubRenewTimer) clearTimeout(clubRenewTimer);
+    clubRenewTimer = setTimeout(getTicket, ms);
+  }
+
+  // Resolves true once there's a ticket to watch with.
+  function getTicket() {
+    return fetch('/api/play/ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: channelId, pass: clubPass, sid: clubSid }),
+      cache: 'no-store',
+    })
+      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (res) {
+        if (!res.ok) {
+          showRefusal(res.body && res.body.error);
+          return false;
+        }
+        clubTicket = res.body.ticket;
+        clubSid = res.body.sid;
+        scheduleTicket(res.body.renewInMs || 120000);
+        return true;
+      })
+      .catch(function () {
+        // A network blip: keep the current ticket and try again shortly.
+        scheduleTicket(15000);
+        return !!clubTicket;
+      });
+  }
+
+  // Replaces the player with the message for a viewer who can't watch.
+  function showRefusal(info) {
+    info = info || {};
+    clubRefused = true;
+    if (clubRenewTimer) clearTimeout(clubRenewTimer);
+    if (hls) { hls.destroy(); hls = null; }
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    var box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;box-sizing:border-box;text-align:center;background:#0E0F11;color:#fff;font:600 18px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif;';
+    var text = document.createElement('p');
+    text.style.cssText = 'margin:0;max-width:34em;';
+    text.textContent = info.message || 'This stream isn\'t available here.';
+    box.appendChild(text);
+    if (info.siteUrl) {
+      var link = document.createElement('a');
+      link.href = info.siteUrl;
+      link.target = '_top';
+      link.rel = 'noopener';
+      link.textContent = info.linkText || 'Get a TV pass';
+      link.style.cssText = 'color:#0E0F11;background:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-size:16px;';
+      box.appendChild(link);
+    }
+    wrap.appendChild(box);
+  }
+
   var pageTitle = __TITLE_JSON__;
   var pageDescription = __DESCRIPTION_JSON__;
   // The Public Link page shows these under the player instead (see below).
@@ -383,7 +456,14 @@
     }
 
     if (window.Hls && Hls.isSupported()) {
-      hls = new Hls({ liveDurationInfinity: true, backBufferLength: 30 });
+      hls = new Hls({
+        liveDurationInfinity: true,
+        backBufferLength: 30,
+        // API mode: every playlist request carries the current ticket.
+        xhrSetup: function (xhr, url) {
+          if (clubTicket && url.indexOf('.m3u8') !== -1) xhr.open('GET', withTicket(url, 't'), true);
+        },
+      });
       var manifestParsed = false;
       var mediaErrorRecoveries = 0;
       hls.on(Hls.Events.MANIFEST_PARSED, function () {
@@ -423,7 +503,7 @@
       hls.loadSource(freshManifestUrl());
       hls.attachMedia(video);
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = freshManifestUrl();
+      video.src = withTicket(freshManifestUrl(), 't');
     } else {
       showOffline();
       offlineLabel.textContent = 'This browser can\'t play the stream.';
@@ -501,7 +581,7 @@
     fetch('/api/stats/track', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channelId: channelId, source: isWatchPage ? 'public-link' : 'website' }),
+      body: JSON.stringify({ channelId: channelId, source: isWatchPage ? 'public-link' : 'website', ticket: clubTicket }),
       keepalive: true,
     }).catch(function () {});
   }
@@ -682,7 +762,8 @@
   }
 
   function poll() {
-    fetch('/api/channels/' + channelId + '/status', { cache: 'no-store' })
+    if (clubRefused) return;
+    fetch(withTicket('/api/channels/' + channelId + '/status', 'ticket'), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (!data) return;
@@ -706,8 +787,15 @@
   }
 
   showOffline();
-  poll();
-  setInterval(poll, 5000);
+  function startPolling() {
+    poll();
+    setInterval(poll, 5000);
+  }
+  if (clubPass) {
+    getTicket().then(function (ok) { if (ok) startPolling(); });
+  } else {
+    startPolling();
+  }
 })();
 </script>
 </body>
