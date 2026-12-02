@@ -1,8 +1,5 @@
 const express = require('express');
-const fs = require('fs');
 const { readDb, writeDb } = require('../db');
-const recordings = require('../recordings');
-const recordingSessions = require('../recordingSessions');
 const { secretMatches } = require('../safeCompare');
 const streamSessions = require('../streamSessions');
 const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
@@ -93,7 +90,6 @@ router.post('/on_publish_done', (req, res) => {
   if (!checkSecret(req, res)) return;
 
   const streamKey = req.body.name;
-  recordingSessions.endSession(streamKey);
   const db = readDb();
   const channel = findChannelByKey(db, streamKey);
   if (channel) {
@@ -147,78 +143,6 @@ router.get('/relay-targets', (req, res) => {
   });
 
   res.type('text/plain').send(lines.join('\n'));
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - checked once by the rtmp
-// container's record-start.sh script right as a publish starts, so recording
-// (an opt-in, per-channel setting) can be turned on/off from the dashboard
-// without touching nginx config. Plain "yes"/"no" text, same style as
-// relay-targets above.
-//
-// recordingsAvailable() is the deployment-wide kill switch, checked ahead
-// of the per-channel setting - covers both an explicit RECORDINGS_ENABLED=false
-// and R2 simply not being configured, so recording can't silently fill this
-// container's disk with raw files that never get uploaded.
-router.get('/recording-enabled', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  if (!recordings.recordingsAvailable()) {
-    return res.type('text/plain').send('no');
-  }
-
-  const streamKey = req.query.streamKey;
-  const db = readDb();
-  const channel = findChannelByKey(db, streamKey);
-  const enabled = !!(channel && channel.recordingEnabled);
-  if (enabled) recordingSessions.startSession(streamKey, channel.id);
-  res.type('text/plain').send(enabled ? 'yes' : 'no');
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - polled every ~30s by
-// record-start.sh's own background watcher for as long as ffmpeg is
-// running. Past RECORDING_WARN_HOURS this is what actually decides whether
-// the recording keeps going - see recordingSessions.js for the warn/grace/
-// auto-stop logic, and the "Continue recording?" prompt on the channel
-// detail page for how an admin answers it.
-router.get('/recording-should-continue', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  const streamKey = req.query.streamKey;
-  res.type('text/plain').send(recordingSessions.checkShouldContinue(streamKey));
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - called by record-stop.sh
-// once ffmpeg has actually finished writing the raw recording file. Kicks
-// off the remux + R2 upload in the background - deliberately not awaited,
-// since record-stop.sh doesn't wait on the response either (it backgrounds
-// this call and moves on).
-router.post('/recording-done', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  const streamKey = req.body.streamKey;
-  const rawFilePath = req.body.file;
-  res.status(200).send('OK');
-
-  if (streamKey) recordingSessions.endSession(streamKey);
-  if (!streamKey || !rawFilePath) return;
-  if (!recordings.isRawRecordingPath(rawFilePath, streamKey)) {
-    console.warn(`[recording-done] Ignoring unexpected file path: ${rawFilePath}`);
-    return;
-  }
-
-  const db = readDb();
-  const channel = findChannelByKey(db, streamKey);
-  if (!channel) {
-    // No channel to attribute this to (e.g. deleted mid-stream) - nothing
-    // useful to do with the file, so just clean it up rather than leaving
-    // it on disk forever.
-    fs.rm(rawFilePath, { force: true }, () => {});
-    return;
-  }
-
-  recordings.processFinishedRecording({ channel, rawFilePath }).catch((err) => {
-    console.error(`Failed to process recording for channel ${channel.id}:`, err.message);
-  });
 });
 
 module.exports = router;

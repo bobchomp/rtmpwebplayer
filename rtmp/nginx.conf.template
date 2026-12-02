@@ -25,11 +25,11 @@ rtmp {
             # sent an unpublish - without this, nginx has no way to tell the
             # two apart, so a broadcaster who vanishes without clicking
             # "Stop Streaming" would otherwise leave the channel "live"
-            # forever, along with the recording/relay ffmpeg processes tied
-            # to it, which just keep running indefinitely too.
+            # forever, along with the relay ffmpeg processes tied to it,
+            # which just keep running indefinitely too.
             drop_idle_publisher 10s;
 
-            # Players here (the relay and recording ffmpegs) get nothing until
+            # Players here (the relay ffmpegs) get nothing until
             # the first video keyframe. Without this, an encoder whose picture
             # starts a few seconds after its sound (a long keyframe interval)
             # can leave a relay thinking the stream is audio-only - YouTube
@@ -51,11 +51,6 @@ rtmp {
             # scripts check with the backend themselves for whether/where to relay.
             exec_publish /usr/local/bin/relay-start.sh $name;
             exec_publish_done /usr/local/bin/relay-stop.sh $name;
-
-            # Optionally records the stream to a shared volume - same idea,
-            # the scripts check with the backend for whether recording is on.
-            exec_publish /usr/local/bin/record-start.sh $name;
-            exec_publish_done /usr/local/bin/record-stop.sh $name;
 
             hls on;
             hls_path /tmp/hls;

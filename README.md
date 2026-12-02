@@ -112,8 +112,8 @@ protect on its own.
 ### Accounts
 
 Each address in `ADMIN_EMAIL` is its own, fully separate account. An
-account only ever sees its own channels, and the stats, exports, recordings
-and YouTube/Facebook connections that belong to them - another account's channels
+account only ever sees its own channels, and the stats, exports and
+YouTube/Facebook connections that belong to them - another account's channels
 don't appear anywhere, and asking for one by its ID gets "not found". The
 dashboard footer shows which account you're signed in as. Embed players,
 share links and RTMP ingest are public per channel and work the same for
@@ -127,7 +127,7 @@ comes back if the address is re-added. An account is identified by its
 email, so changing someone's address means their data stays with the old
 one.
 
-Data from before accounts existed (channels, stats and recordings) belongs to the **first** address in `ADMIN_EMAIL`,
+Data from before accounts existed (channels and stats) belongs to the **first** address in `ADMIN_EMAIL`,
 assigned automatically the first time the app starts. Keep your own address
 first.
 
@@ -539,56 +539,6 @@ Before the direct YouTube/Facebook outputs, YouTube and Facebook view
 counts were imported from Restream. That import has been removed; rows it
 already brought in stay in the stats like any other.
 
-## Recording streams
-
-Turn on **Record streams** in a channel's detail page and every future
-broadcast on that channel gets saved automatically - admin-only, never a
-public feature. To actually watch/manage what's been recorded, click
-**Recordings** next to Log out: pick a channel from the dropdown there and
-see everything recorded for it, each with its date, duration, and size, plus
-**Play** (opens the video in a new tab via a short-lived, 10-minute signed
-link - your browser fetches it straight from R2, not through your droplet)
-and **Delete**. Recordings are uploaded to a private Cloudflare R2 bucket -
-not a public one, nobody can reach them by URL, only through this page.
-
-### One-time Cloudflare R2 setup
-
-1. In the Cloudflare dashboard, open **R2 Object Storage** and create a
-   bucket (any name, doesn't need to be public).
-2. Under **R2 → Manage API Tokens**, create a token with **Object Read &
-   Write** permission, scoped to that bucket.
-3. Note your **Account ID** (shown on the R2 overview page) and the **Access
-   Key ID** / **Secret Access Key** from the token you just created.
-4. Add all four to `.env`:
-   ```
-   R2_ACCOUNT_ID=...
-   R2_ACCESS_KEY_ID=...
-   R2_SECRET_ACCESS_KEY=...
-   R2_BUCKET_NAME=your-bucket-name
-   ```
-   then `docker compose up -d --build` (this also needs `ffmpeg` in the
-   backend's image, already included).
-
-Without R2 configured (or with `RECORDINGS_ENABLED=false` set explicitly,
-even if R2 is configured), recording is off deployment-wide: the
-**Recordings** page and the **Record streams** toggle both show a
-"Recording is disabled in the app config" notice instead of doing anything,
-rather than the toggle silently having no effect.
-
-### How it works, if you're curious
-
-nginx-rtmp records the raw incoming stream (via the same `exec_publish`
-mechanism the custom RTMP relays use) to a shared volume as MPEG-TS,
-stream-copied - no re-encoding, so it costs almost nothing in CPU. Once the
-stream ends, the backend remuxes that into a proper, seekable MP4 (again a
-stream copy, not a re-encode - fast and cheap either way), uploads it to R2,
-records the metadata, and deletes both local temp files - nothing recording-
-related is left sitting on your droplet's own disk once it succeeds.
-
-Optionally, set `RECORDING_RETENTION_DAYS` in `.env` to automatically delete
-recordings older than that many days - leave it unset to keep everything
-until you delete it yourself.
-
 ## Dev/staging deployment
 
 The dev site at `dev.stream.rossmackenzie.co.uk` is a **completely separate
@@ -680,10 +630,8 @@ service names to rebuild only specific ones, same as
 A bare `./deploy.sh` (no service names) asks a second question before the
 live check: whether to rebuild the RTMP ingest server too (`rtmp` in
 production, `dev-rtmp` in dev), defaulting to no. That's deliberate -
-rebuilding it doesn't just drop the live connection, it also kills any
-in-progress recording's ffmpeg process outright, before it gets a chance to
-hand off to the backend for upload, stranding the raw file until someone
-notices and reprocesses it by hand. Most deploys only touch application code
+rebuilding it drops the live connection, and with it every relay to
+YouTube, Facebook and other outputs. Most deploys only touch application code
 (`backend/`), so most of the time you want "no" here and only rebuild rtmp
 when you've actually changed something under `rtmp/`. Naming services
 explicitly (including `rtmp`/`dev-rtmp` itself) skips this question - you've

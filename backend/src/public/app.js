@@ -6,7 +6,6 @@
   var detailView = document.getElementById('channel-detail-view');
   var headerChannelActions = document.getElementById('header-channel-actions');
   var statsView = document.getElementById('stats-view');
-  var recordingsView = document.getElementById('recordings-view');
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
@@ -23,7 +22,6 @@
   var config = { publicHost: window.location.hostname, rtmpHost: window.location.hostname, rtmpPort: 1935 };
   var listRefreshTimer = null;
   var detailPollTimer = null;
-  var recordingsPollTimer = null;
   var currentChannelId = null;
   var currentChannelMetadata = { title: '', description: '' };
   var detailListenersWired = false;
@@ -79,7 +77,6 @@
     var match = hash.match(/^#\/channel\/([^/]+)/);
     if (match) return { view: 'detail', channelId: decodeURIComponent(match[1]) };
     if (hash === '#/stats') return { view: 'stats' };
-    if (hash === '#/recordings') return { view: 'recordings' };
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
@@ -89,14 +86,12 @@
   function route() {
     if (listRefreshTimer) { clearInterval(listRefreshTimer); listRefreshTimer = null; }
     if (detailPollTimer) { clearInterval(detailPollTimer); detailPollTimer = null; }
-    if (recordingsPollTimer) { clearInterval(recordingsPollTimer); recordingsPollTimer = null; }
 
     var r = parseRoute();
     listView.classList.add('hidden');
     detailView.classList.add('hidden');
     headerChannelActions.classList.add('hidden');
     statsView.classList.add('hidden');
-    recordingsView.classList.add('hidden');
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
@@ -110,19 +105,6 @@
       document.title = 'Stats - RTMP Web Player';
       statsView.classList.remove('hidden');
       loadStats();
-    } else if (r.view === 'recordings') {
-      document.title = 'Recordings - RTMP Web Player';
-      recordingsView.classList.remove('hidden');
-      if (config.recordingsEnabled) {
-        recordingsDisabledNotice.classList.add('hidden');
-        recordingsNormalContent.classList.remove('hidden');
-        loadRecordingsPage();
-        loadProcessingRecordings();
-        recordingsPollTimer = setInterval(loadProcessingRecordings, 3000);
-      } else {
-        recordingsNormalContent.classList.add('hidden');
-        recordingsDisabledNotice.classList.remove('hidden');
-      }
     } else if (r.view === 'how-it-works') {
       document.title = 'How it works - RTMP Web Player';
       howItWorksView.classList.remove('hidden');
@@ -451,13 +433,6 @@
   var thumbPickerUploadInput = document.getElementById('thumb-picker-upload-input');
   var THUMB_POPUP_REMEMBER_MS = 2 * 60 * 60 * 1000;
 
-  var detailRecordingToggle = document.getElementById('detail-recording-toggle');
-  var recordingRowTemplate = document.getElementById('recording-row-template');
-
-  var recordingContinueBanner = document.getElementById('recording-continue-banner');
-  var recordingContinueBtn = document.getElementById('recording-continue-btn');
-  var recordingStopBtn = document.getElementById('recording-stop-btn');
-
   function loadChannelDetail(channelId) {
     currentChannelId = channelId;
     wireDetailEventListeners();
@@ -611,27 +586,6 @@
     renderBottomPanels(isLive);
   }
 
-  // Admin-only, dashboard-only - polled while a recording is in progress so
-  // the "still recording - keep going?" prompt shows up without needing a
-  // page refresh, and disappears again the moment an answer is given.
-  function pollRecordingSession() {
-    fetch('/api/channels/' + currentChannelId + '/recording-session', { cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (session) {
-        if (!currentChannelId) return;
-        recordingContinueBanner.classList.toggle('hidden', !(session && session.awaitingConfirmation));
-      })
-      .catch(function () {});
-  }
-
-  function answerRecordingPrompt(shouldContinue) {
-    recordingContinueBanner.classList.add('hidden');
-    api('/api/channels/' + currentChannelId + '/recording-session/decision', {
-      method: 'POST',
-      body: JSON.stringify({ continue: shouldContinue }),
-    }).catch(function (err) { alert(err.message); });
-  }
-
   // Admin-only, dashboard-only - fetched from a separate authenticated route
   // (never folded into the public /status endpoint above) so a viewer count
   // can never end up reachable from anything public.
@@ -700,12 +654,7 @@
         updatePreviewState(data.isLive, currentChannelId);
         pollBottomPanels(data.isLive);
         refreshPlatformOutputs();
-        if (data.isLive) {
-          pollViewerCount();
-          pollRecordingSession();
-        } else {
-          recordingContinueBanner.classList.add('hidden');
-        }
+        if (data.isLive) pollViewerCount();
       })
       .catch(function () {});
   }
@@ -1393,7 +1342,7 @@
   // the app. The <select> stays (hidden) as the source of truth: picking an
   // option sets its value and fires 'change' as usual.
   // options.field: styled like the app's text boxes, for a form field (the
-  // Stats and Recordings channel pickers) rather than a toolbar button.
+  // Stats channel picker) rather than a toolbar button.
   function enhanceSelect(select, options) {
     var wrap = document.createElement('div');
     wrap.className = 'app-select' + (options && options.field ? ' app-select-field' : '');
@@ -1598,9 +1547,6 @@
       ? 'Click Website HTML for the code to paste into your website.'
       : 'Off. The player on your website shows as offline, even while you\'re streaming. You can still watch here.';
 
-    detailRecordingToggle.checked = !!channel.recordingEnabled;
-    recordingContinueBanner.classList.add('hidden'); // reset on nav - pollLiveStatus re-shows it if still warranted
-
     var outputs = channel.outputs || [];
     if (websiteOutputRow.parentNode) websiteOutputRow.parentNode.removeChild(websiteOutputRow);
     detailOutputsList.innerHTML = '';
@@ -1705,144 +1651,6 @@
     renderGallery(detailCoverGallery, channel, 'coverImages', 'activeCoverImage', 'covers', 'coverImageNames');
     renderGallery(detailThumbGallery, channel, 'liveThumbnails', 'activeLiveThumbnail', 'live-thumbnails', 'liveThumbnailNames');
     fitDetailExtras();
-  }
-
-  function formatBytes(bytes) {
-    if (!bytes) return '0 KB';
-    var mb = bytes / (1024 * 1024);
-    if (mb >= 1024) return (mb / 1024).toFixed(1) + ' GB';
-    if (mb >= 1) return Math.round(mb) + ' MB';
-    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-  }
-
-  function formatDuration(totalSeconds) {
-    if (!totalSeconds) return '';
-    var h = Math.floor(totalSeconds / 3600);
-    var m = Math.floor((totalSeconds % 3600) / 60);
-    var s = totalSeconds % 60;
-    var mm = h > 0 && m < 10 ? '0' + m : String(m);
-    var ss = s < 10 ? '0' + s : String(s);
-    return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
-  }
-
-  // ===================== Recordings page =====================
-
-  var recordingsChannelSelect = document.getElementById('recordings-channel-select');
-  enhanceSelect(recordingsChannelSelect, { field: true });
-  var recordingsPageList = document.getElementById('recordings-page-list');
-  var recordingsPageEmpty = document.getElementById('recordings-page-empty');
-  var recordingsListenersWired = false;
-  var recordingsNormalContent = document.getElementById('recordings-normal-content');
-  var recordingsDisabledNotice = document.getElementById('recordings-disabled-notice');
-
-  var recordingsProcessingPanel = document.getElementById('recordings-processing-panel');
-  var recordingsProcessingList = document.getElementById('recordings-processing-list');
-  var recordingProcessingRowTemplate = document.getElementById('recording-processing-row-template');
-
-  // Polled independently of the finished-recordings list/filter below -
-  // this always shows every channel's in-flight jobs regardless of which
-  // channel is selected there, since "what's happening right now" matters
-  // site-wide, not just for whichever channel you happen to be filtered to.
-  function loadProcessingRecordings() {
-    return api('/api/channels/recordings/processing')
-      .then(function (jobs) {
-        recordingsProcessingList.innerHTML = '';
-        recordingsProcessingPanel.classList.toggle('hidden', jobs.length === 0);
-        jobs.forEach(function (job) {
-          var node = recordingProcessingRowTemplate.content.firstElementChild.cloneNode(true);
-          node.querySelector('.recording-processing-channel').textContent = job.channelName;
-          var stageLabel = node.querySelector('.recording-processing-stage');
-          var fill = node.querySelector('.recording-processing-bar-fill');
-          if (job.stage === 'failed') {
-            var when = job.recordingStartedAt ? 'Recorded ' + formatPlayDate(job.recordingStartedAt) + ': ' : '';
-            stageLabel.textContent = when + "couldn't be saved after " + job.attempts + ' attempts' +
-              (job.error ? ' (' + job.error + ')' : '') + '. The raw file is still on the server.';
-            node.querySelector('.recording-processing-bar-track').classList.add('hidden');
-          } else if (job.stage === 'uploading' && typeof job.progressPercent === 'number') {
-            stageLabel.textContent = 'Uploading: ' + job.progressPercent + '%';
-            fill.style.width = job.progressPercent + '%';
-          } else {
-            stageLabel.textContent = 'Converting recording…';
-            fill.classList.add('indeterminate');
-          }
-          recordingsProcessingList.appendChild(node);
-        });
-      })
-      .catch(function () {}); // background status poll - a blip here isn't worth interrupting anyone over
-  }
-
-  function renderRecordingRows(channelId, rows) {
-    recordingsPageList.innerHTML = '';
-    recordingsPageEmpty.classList.toggle('hidden', rows.length > 0);
-    if (rows.length === 0) {
-      recordingsPageEmpty.textContent = channelId ? 'No recordings yet for this channel.' : 'No recordings yet.';
-    }
-
-    rows.forEach(function (recording) {
-      var recordingChannelId = recording.channelId || channelId;
-      var node = recordingRowTemplate.content.firstElementChild.cloneNode(true);
-      var when = new Date(recording.startedAt);
-      var titleText = recording.title || recording.channelName || 'Recording';
-      if (recording.description) titleText += ' - ' + recording.description;
-      node.querySelector('.recording-title').textContent = titleText;
-      var metaParts = [when.toLocaleString()];
-      if (!channelId && recording.channelName) metaParts.push(recording.channelName);
-      if (recording.durationSeconds) metaParts.push(formatDuration(recording.durationSeconds));
-      metaParts.push(formatBytes(recording.sizeBytes));
-      node.querySelector('.recording-meta').textContent = metaParts.join(' · ');
-
-      node.querySelector('.recording-download-btn').addEventListener('click', function () {
-        api('/api/channels/' + recordingChannelId + '/recordings/' + recording.id + '/url?download=1')
-          .then(function (data) { window.open(data.url, '_blank'); })
-          .catch(function (err) { alert(err.message); });
-      });
-
-      node.querySelector('.recording-delete-btn').addEventListener('click', function () {
-        if (!confirm('Delete this recording? This can\'t be undone.')) return;
-        api('/api/channels/' + recordingChannelId + '/recordings/' + recording.id, { method: 'DELETE' })
-          .then(function () { loadRecordingsForChannel(channelId); })
-          .catch(function (err) { alert(err.message); });
-      });
-
-      recordingsPageList.appendChild(node);
-    });
-  }
-
-  function loadRecordingsForChannel(channelId) {
-    var url = channelId ? '/api/channels/' + channelId + '/recordings' : '/api/channels/recordings/all';
-    return api(url).then(function (rows) {
-      renderRecordingRows(channelId, rows);
-    });
-  }
-
-  function loadRecordingsPage() {
-    return api('/api/channels').then(function (channels) {
-      var selected = recordingsChannelSelect.value;
-      recordingsChannelSelect.innerHTML = '';
-      var placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = 'All channels';
-      recordingsChannelSelect.appendChild(placeholder);
-      channels.forEach(function (channel) {
-        var opt = document.createElement('option');
-        opt.value = channel.id;
-        opt.textContent = channel.name;
-        recordingsChannelSelect.appendChild(opt);
-      });
-      recordingsChannelSelect.value = selected;
-      recordingsChannelSelect.syncAppSelect();
-
-      wireRecordingsEventListeners();
-      return loadRecordingsForChannel(recordingsChannelSelect.value);
-    });
-  }
-
-  function wireRecordingsEventListeners() {
-    if (recordingsListenersWired) return;
-    recordingsListenersWired = true;
-    recordingsChannelSelect.addEventListener('change', function () {
-      loadRecordingsForChannel(recordingsChannelSelect.value);
-    });
   }
 
   function wireDetailEventListeners() {
@@ -1959,21 +1767,6 @@
         });
     });
 
-
-    detailRecordingToggle.addEventListener('change', function () {
-      api('/api/channels/' + currentChannelId + '/website-settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ recordingEnabled: detailRecordingToggle.checked }),
-      })
-        .then(refreshChannelDetail)
-        .catch(function (err) {
-          alert(err.message);
-          detailRecordingToggle.checked = !detailRecordingToggle.checked;
-        });
-    });
-
-    recordingContinueBtn.addEventListener('click', function () { answerRecordingPrompt(true); });
-    recordingStopBtn.addEventListener('click', function () { answerRecordingPrompt(false); });
 
     editMetadataBtn.addEventListener('click', function () {
       metadataTitleInput.value = currentChannelMetadata.title;
@@ -2138,14 +1931,6 @@
     dashboardView.classList.remove('hidden');
     api('/api/config').then(function (cfg) {
       config = cfg;
-      // The page itself still works via a direct link/bookmark (showing the
-      // same disabled notice as always - see route()'s 'recordings' branch) -
-      // just no point advertising it in the nav when there's nothing to see.
-      document.getElementById('recordings-btn').classList.toggle('hidden', !cfg.recordingsEnabled);
-      // Same for the channel page's "Record streams" switch: hidden rather
-      // than shown and refused when recording is off (RECORDINGS_ENABLED=false
-      // or R2 not configured).
-      document.getElementById('recording-toggle-panel').classList.toggle('hidden', !cfg.recordingsEnabled);
       route();
     });
   }

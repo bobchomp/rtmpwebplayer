@@ -10,8 +10,6 @@ const plays = require('../plays');
 const streamSessions = require('../streamSessions');
 const liveOutputs = require('../liveOutputs');
 const streamHealth = require('../streamHealth');
-const recordings = require('../recordings');
-const recordingSessions = require('../recordingSessions');
 const { currentAccount, ownsChannel } = require('../accounts');
 const { embedHiddenFor } = require('../embedSecurity');
 const youtube = require('../youtube');
@@ -138,29 +136,15 @@ router.patch('/:id', requireAuth, (req, res) => {
   res.json(channel);
 });
 
-// Admin: toggle whether this channel records, and whether the "Your Website"
-// embed player shows it (embedEnabled; missing counts as on). The embed
-// switch was removed once and brought back under a new field name, so a
-// websiteEnabled:false left on disk by the old version can't switch anyone
-// off by surprise.
+// Admin: toggle whether the "Your Website" embed player shows this channel
+// (embedEnabled; missing counts as on). The embed switch was removed once
+// and brought back under a new field name, so a websiteEnabled:false left on
+// disk by the old version can't switch anyone off by surprise.
 router.patch('/:id/website-settings', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
 
-  // Opt-in per channel - record-start.sh (in the rtmp container) checks this
-  // via GET /api/rtmp/recording-enabled the moment a publish starts, which
-  // is also where the deployment-wide kill switch (recordingsAvailable() -
-  // RECORDINGS_ENABLED=false or missing R2 config) is enforced. Rejected
-  // here too so turning the toggle on while disabled fails outright instead
-  // of silently storing a setting that'll never actually record.
-  if (req.body.recordingEnabled === true && !recordings.recordingsAvailable()) {
-    return res.status(400).json({ error: 'Recording is disabled in the app config' });
-  }
-
-  if (typeof req.body.recordingEnabled === 'boolean') {
-    channel.recordingEnabled = req.body.recordingEnabled;
-  }
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
   }
@@ -607,101 +591,6 @@ router.get('/:id/health', requireAuth, async (req, res) => {
     res.json(await streamHealth.health(channel.streamKey));
   } catch (err) {
     res.status(502).json({ error: 'Couldn\'t read the stream details from the RTMP server.' });
-  }
-});
-
-// Admin-only - past recordings across every channel, newest first, each
-// tagged with its channel name for display. Backs the "All channels" option
-// in the dashboard's recordings view.
-router.get('/recordings/all', requireAuth, (req, res) => {
-  const db = readDb();
-  const account = currentAccount(req);
-  const rows = recordings.listRecordings().filter((r) => r.owner === account).map((r) => ({
-    ...r,
-    channelName: (db.channels[r.channelId] && db.channels[r.channelId].name) || 'Deleted channel',
-  }));
-  res.json(rows);
-});
-
-// Admin-only - recordings currently being remuxed/uploaded right now,
-// across every channel. Polled by the Recordings page to show live
-// progress rather than the finished list just silently gaining a new row
-// 5-30 minutes after a stream ends with no visibility in between.
-router.get('/recordings/processing', requireAuth, (req, res) => {
-  const account = currentAccount(req);
-  res.json(recordings.listProcessingJobs().filter((job) => job.owner === account));
-});
-
-// Admin-only - polled by the channel detail page while a recording is
-// active, to show the "still recording after N hours - keep going?" banner.
-// Returns null when there's no in-progress recording to report on (nothing
-// currently recording, or it already finished) - see recordingSessions.js.
-router.get('/:id/recording-session', requireAuth, (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  res.json(recordingSessions.getStatus(channel.streamKey));
-});
-
-// Admin-only - the answer to that banner's "Keep recording" / "Stop
-// recording" buttons. Body: { continue: boolean }.
-router.post('/:id/recording-session/decision', requireAuth, (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  const shouldContinue = !!(req.body && req.body.continue);
-  recordingSessions.recordDecision(channel.streamKey, shouldContinue ? 'continue' : 'stop');
-  res.json({ ok: true });
-});
-
-// Admin-only - past recordings for this channel. Never public: recordings
-// live in a private R2 bucket, so this is the only way to get at them.
-router.get('/:id/recordings', requireAuth, (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  res.json(recordings.listRecordings(channel.id));
-});
-
-// Admin-only - a short-lived signed R2 URL for playing/downloading one
-// recording. The browser fetches the video straight from R2 with this, so
-// it's R2's bandwidth serving it, not the droplet's.
-router.get('/:id/recordings/:recordingId/url', requireAuth, async (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  if (!recordings.listRecordings(channel.id).some((r) => r.id === req.params.recordingId)) {
-    return res.status(404).json({ error: 'Recording not found' });
-  }
-
-  try {
-    const url = await recordings.getPlaybackUrl(req.params.recordingId, { download: req.query.download === '1' });
-    if (!url) return res.status(404).json({ error: 'Recording not found' });
-    res.json({ url });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.delete('/:id/recordings/:recordingId', requireAuth, async (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  if (!recordings.listRecordings(channel.id).some((r) => r.id === req.params.recordingId)) {
-    return res.status(404).json({ error: 'Recording not found' });
-  }
-
-  try {
-    const deleted = await recordings.deleteRecording(req.params.recordingId);
-    if (!deleted) return res.status(404).json({ error: 'Recording not found' });
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
   }
 });
 

@@ -222,25 +222,6 @@ button.danger:hover { background: var(--ember-tint); }
   margin-bottom: 18px;
 }
 
-.warning-banner {
-  background: var(--amber-tint);
-  border: 1px solid #EAD9AE;
-  color: #6B4E14;
-  font: 400 13.5px/1.5 var(--font-body);
-  padding: 14px 16px;
-  animation: warning-banner-pulse 2.2s ease-in-out infinite;
-}
-.warning-banner p { margin: 0 0 12px; }
-.warning-banner-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-
-@keyframes warning-banner-pulse {
-  0%, 100% { background: var(--amber-tint); }
-  50% { background: #F3DCA0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .warning-banner { animation: none; }
-}
-
 .field-row { margin-bottom: 14px; }
 .field-row label { margin-bottom: 5px; }
 
@@ -485,14 +466,10 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 .facebook-page-list { display: flex; flex-direction: column; gap: 8px; }
 
 
-.outputs-panel .output-row, .recordings-panel .output-row, .recording-toggle-panel .output-row, .modal-box .output-row {
+.outputs-panel .output-row, .modal-box .output-row {
   display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
 }
 .modal-box .output-row { margin-bottom: 0; }
-.recordings-panel .output-row { margin-bottom: 14px; }
-.recording-toggle-panel .output-row { margin-bottom: 0; }
-.recording-toggle-panel .output-row > a.secondary, .recording-toggle-panel .output-row > button { flex-shrink: 0; }
-.recording-row { margin-bottom: 8px; }
 .output-info { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
 .output-name { font: 600 14px/1.3 var(--font-display); }
 .viewer-pill {
@@ -503,25 +480,6 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 .output-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 12.5px; }
 .output-url.output-url-text { font-family: inherit; font-size: 13px; white-space: normal; }
 .output-divider { border: none; border-top: 1px solid var(--border); margin: 18px 0; }
-
-.recording-processing-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.recording-processing-row:last-child { margin-bottom: 0; }
-.recording-processing-bar-track {
-  width: 100%; height: 6px; border-radius: 999px; background: var(--surface-sunken); overflow: hidden;
-}
-.recording-processing-bar-fill {
-  height: 100%; border-radius: 999px; background: var(--accent); transition: width .4s ease;
-}
-/* Remuxing has no meaningful percentage (ffmpeg -c copy doesn't report
-   progress we track) - a sliding indeterminate fill instead of a stalled
-   0% bar makes it clear something's actively happening, not stuck. */
-.recording-processing-bar-fill.indeterminate {
-  width: 40% !important; animation: recording-processing-indeterminate 1.4s ease-in-out infinite;
-}
-@keyframes recording-processing-indeterminate {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(250%); }
-}
 
 .add-output-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
@@ -591,17 +549,6 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 
 .thumb-picker-box { max-width: 640px; }
-
-/* Shared between the inline Recordings-page notice and the popup shown when
-   trying to turn a channel's "Record streams" toggle on - both while
-   RECORDINGS_ENABLED=false or R2 isn't configured (see recordings.js's
-   recordingsAvailable()). */
-.recording-disabled-notice {
-  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 18px;
-  padding: 56px 24px;
-}
-.recording-disabled-logo { height: 56px; width: auto; display: block; }
-.recording-disabled-text { font: 700 20px/1.4 var(--font-display); color: var(--ink); margin: 0; max-width: 380px; }
 
 #create-form { display: flex; flex-direction: column; gap: 18px; }
 

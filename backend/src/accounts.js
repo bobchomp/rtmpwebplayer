@@ -1,8 +1,7 @@
 // Each address in ADMIN_EMAIL is its own fully separate account: it only
-// ever sees channels it owns, plus the stats, recordings and YouTube/Facebook
-// connection that belong to them. An account is identified by its
-// lowercased email; that string is stored as `owner` on channels, plays and
-// recordings.
+// ever sees channels it owns, plus the stats and YouTube/Facebook connection
+// that belong to them. An account is identified by its lowercased email;
+// that string is stored as `owner` on channels and plays.
 
 const fs = require('fs');
 const path = require('path');
@@ -48,7 +47,7 @@ function stampOwnerInFile(file, key, ownerFor) {
 
 // Runs once at startup, before anything else reads the data. Idempotent:
 // only rows without an owner are touched, so nothing already assigned moves.
-// Plays and recordings take their channel's owner where the channel still
+// Plays take their channel's owner where the channel still
 // exists, and the primary account otherwise, so history from deleted
 // channels isn't orphaned.
 function migrateOwnership() {
@@ -71,12 +70,10 @@ function migrateOwnership() {
 
   const ownerFor = (row) => (db.channels[row.channelId] && db.channels[row.channelId].owner) || primary;
   const playCount = stampOwnerInFile(path.join(DATA_DIR, 'plays.json'), 'plays', ownerFor);
-  const recordingCount = stampOwnerInFile(path.join(DATA_DIR, 'recordings.json'), 'recordings', ownerFor);
 
-  if (channelCount || playCount || recordingCount) {
+  if (channelCount || playCount) {
     console.log(
-      `[accounts] Assigned to ${primary}: ${channelCount} channel(s), ${playCount} stats row(s), ` +
-      `${recordingCount} recording(s).`
+      `[accounts] Assigned to ${primary}: ${channelCount} channel(s), ${playCount} stats row(s).`
     );
   }
 }

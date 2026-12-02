@@ -34,7 +34,6 @@
       <a href="https://status.stream.rossmackenzie.co.uk" id="status-btn" class="secondary" target="_blank" rel="noopener">Status</a>
       <!-- status-link:end -->
       <a href="#/" id="channels-btn" class="secondary">Channels</a>
-      <a href="#/recordings" id="recordings-btn" class="secondary">Recordings</a>
       <a href="#/stats" id="stats-btn" class="secondary">Stats</a>
       <div class="help-menu">
         <button type="button" id="help-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
@@ -90,14 +89,14 @@
           <div class="step-spacer" aria-hidden="true"></div>
           <span class="step-num">5</span>
           <div class="step-content">
-            <h3>Turn on recording if you want a copy saved</h3>
-            <p>Switch on "Record streams" before you go live. After you stop, the recording appears on the Recordings page, usually within 5 to 30 minutes, ready to play back or download. Recordings are never public.</p>
+            <h3>Add offline and live thumbnails</h3>
+            <p>On a channel's page, upload an offline thumbnail, shown while you're not live, and a live thumbnail, shown while you're live until someone presses play. You can upload several of each and click one to use it. Drag live thumbnails to change their order, and click the pencil on any image to name it.</p>
           </div>
         </li>
         <li class="step step-left">
           <div class="step-content">
-            <h3>Add offline and live thumbnails</h3>
-            <p>On a channel's page, upload an offline thumbnail, shown while you're not live, and a live thumbnail, shown while you're live until someone presses play. You can upload several of each and click one to use it. Drag live thumbnails to change their order, and click the pencil on any image to name it.</p>
+            <h3>Keep an eye on the stream</h3>
+            <p>While you're live, each output shows how many are watching, with the total next to All sources. Under the player, <b>Stream health</b> shows what the server is receiving from your encoder and warns you if the bitrate drops, and <b>Viewers</b> graphs how many are watching on each output. When you stop, a <b>Last stream</b> summary takes their place.</p>
           </div>
           <span class="step-num">6</span>
           <div class="step-spacer" aria-hidden="true"></div>
@@ -106,25 +105,17 @@
           <div class="step-spacer" aria-hidden="true"></div>
           <span class="step-num">7</span>
           <div class="step-content">
-            <h3>Keep an eye on the stream</h3>
-            <p>While you're live, each output shows how many are watching, with the total next to All sources. Under the player, <b>Stream health</b> shows what the server is receiving from your encoder and warns you if the bitrate drops, and <b>Viewers</b> graphs how many are watching on each output. When you stop, a <b>Last stream</b> summary takes their place.</p>
+            <h3>Check who's watching</h3>
+            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, IP address and rough location. It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
           </div>
         </li>
         <li class="step step-left">
           <div class="step-content">
-            <h3>Check who's watching</h3>
-            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, IP address and rough location. It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
-          </div>
-          <span class="step-num">8</span>
-          <div class="step-spacer" aria-hidden="true"></div>
-        </li>
-        <li class="step step-right">
-          <div class="step-spacer" aria-hidden="true"></div>
-          <span class="step-num">9</span>
-          <div class="step-content">
             <h3>Rename or delete a channel</h3>
             <p>Both buttons are at the top of the channel's page. Deleting a channel can't be undone: its stream key stops working and all its outputs go with it.</p>
           </div>
+          <span class="step-num">8</span>
+          <div class="step-spacer" aria-hidden="true"></div>
         </li>
       </ol>
     </section>
@@ -233,8 +224,8 @@
         </li>
         <li class="step step-left">
           <div class="step-content">
-            <h3>Recordings are saved on the server, then moved to cloud storage</h3>
-            <p>With recording on, the incoming video is also written to a file on the server's disk. When you stop, the server converts it to a normal video file you can skip through, uploads it to Cloudflare's cloud storage and deletes its own copy, so finished recordings don't take up space on the server.</p>
+            <h3>Stats come from the player checking in</h3>
+            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
           </div>
           <span class="step-num">6</span>
           <div class="step-spacer" aria-hidden="true"></div>
@@ -243,49 +234,12 @@
           <div class="step-spacer" aria-hidden="true"></div>
           <span class="step-num">7</span>
           <div class="step-content">
-            <h3>Stats come from the player checking in</h3>
-            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
-          </div>
-        </li>
-        <li class="step step-left">
-          <div class="step-content">
             <h3>Everything runs on one small server</h3>
             <p>Channel settings, outputs and stats are kept in data files on the same server rather than in a separate database, and sign-in goes through Auth0. There's only this one machine to look after, sized for one organisation rather than a large public site.</p>
           </div>
-          <span class="step-num">8</span>
-          <div class="step-spacer" aria-hidden="true"></div>
         </li>
       </ol>
     </section>
-  </div>
-
-  <div id="recordings-view" class="hidden">
-    <section class="panel recording-disabled-notice hidden" id="recordings-disabled-notice">
-      <img src="/CLOUDFLARE.png" alt="Cloudflare" class="recording-disabled-logo">
-      <p class="recording-disabled-text">Recording is turned off in the app's settings</p>
-    </section>
-
-    <div id="recordings-normal-content">
-      <p class="info-banner">Recordings appear here 5 to 30 minutes after the stream ends, once they've been processed and uploaded.</p>
-
-      <section class="panel recordings-processing-panel hidden" id="recordings-processing-panel">
-        <h3>Processing</h3>
-        <div id="recordings-processing-list"></div>
-      </section>
-
-      <section class="panel">
-        <label>Channel
-          <select id="recordings-channel-select">
-            <option value="">All channels</option>
-          </select>
-        </label>
-      </section>
-
-      <section class="panel recordings-panel">
-        <div id="recordings-page-list"></div>
-        <p class="hint hidden" id="recordings-page-empty">Select a channel above to see its recordings.</p>
-      </section>
-    </div>
   </div>
 
   <div id="stats-view" class="hidden">
@@ -395,27 +349,6 @@
           </div>
         </div>
 
-        <div class="panel recording-toggle-panel hidden" id="recording-toggle-panel">
-          <div class="output-row">
-            <div class="output-info">
-              <span class="output-name">Record streams</span>
-              <span class="hint">Saves each stream to private cloud storage. Find them under <b>Recordings</b> at the top of the page.</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="detail-recording-toggle">
-              <span class="switch-track"></span>
-            </label>
-          </div>
-        </div>
-
-
-        <div class="panel warning-banner hidden" id="recording-continue-banner">
-          <p><b>This recording has been running a long time.</b> It keeps using the server's disk space while it runs, and if the disk fills up the whole app stops working, not just this stream. If you don't answer within a few minutes, recording stops by itself. The live stream carries on either way.</p>
-          <div class="warning-banner-actions">
-            <button class="secondary" id="recording-continue-btn">Keep recording</button>
-            <button class="secondary danger" id="recording-stop-btn">Stop recording now</button>
-          </div>
-        </div>
 
       </div>
 
@@ -535,29 +468,6 @@
     <span class="live-badge hidden">LIVE</span>
     <span class="channel-row-arrow">&rarr;</span>
   </a>
-</template>
-
-<template id="recording-row-template">
-  <div class="output-row recording-row">
-    <div class="output-info">
-      <span class="output-name recording-title"></span>
-      <span class="hint recording-meta"></span>
-    </div>
-    <button class="secondary recording-download-btn">Download</button>
-    <button class="secondary danger recording-delete-btn">Delete</button>
-  </div>
-</template>
-
-<template id="recording-processing-row-template">
-  <div class="recording-processing-row">
-    <div class="output-info">
-      <span class="output-name recording-processing-channel"></span>
-      <span class="hint recording-processing-stage"></span>
-    </div>
-    <div class="recording-processing-bar-track">
-      <div class="recording-processing-bar-fill"></div>
-    </div>
-  </div>
 </template>
 
 <template id="stats-row-template">

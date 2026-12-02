@@ -1,7 +1,6 @@
 require('dotenv').config();
 
-// Before any other module loads: some (recordings.js) start background jobs
-// on require that read channel ownership.
+// Before any other module loads, so everything reads the migrated ownership.
 require('./accounts').migrateOwnership();
 
 const express = require('express');
@@ -22,7 +21,6 @@ const youtube = require('./youtube');
 const facebookAuth = require('./routes/facebookAuth');
 const facebook = require('./facebook');
 const statsRoutes = require('./routes/stats');
-const recordings = require('./recordings');
 const geoip = require('./geoip');
 const { requireAuth } = require('./authMiddleware');
 const { devPinGate } = require('./devPin');
@@ -113,11 +111,6 @@ app.get('/api/config', (req, res) => {
     // (or an unproxied hostname) so the dashboard shows a working RTMP URL.
     rtmpHost: process.env.RTMP_PUBLIC_HOST || process.env.PUBLIC_HOST || req.hostname,
     rtmpPort: process.env.RTMP_PORT || 1935,
-    // See recordings.js's recordingsAvailable() - true unless RECORDINGS_ENABLED=false
-    // or R2 isn't configured. rtmpHooks.js's /recording-enabled is the real
-    // enforcement point; this just lets the dashboard warn up front instead
-    // of a toggle silently doing nothing.
-    recordingsEnabled: recordings.recordingsAvailable(),
     // Shows "YouTube" in the Add output popup when Google keys are set.
     youtubeEnabled: youtube.isConfigured(),
     facebookEnabled: facebook.isConfigured(),
