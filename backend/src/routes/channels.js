@@ -7,9 +7,13 @@ const fs = require('fs');
 const { readDb, writeDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const plays = require('../plays');
-const recordings = require('../recordings');
-const recordingSessions = require('../recordingSessions');
+const streamSessions = require('../streamSessions');
+const liveOutputs = require('../liveOutputs');
+const streamHealth = require('../streamHealth');
 const { currentAccount, ownsChannel } = require('../accounts');
+const { embedHiddenFor } = require('../embedSecurity');
+const youtube = require('../youtube');
+const facebook = require('../facebook');
 
 const router = express.Router();
 
@@ -132,34 +136,40 @@ router.patch('/:id', requireAuth, (req, res) => {
   res.json(channel);
 });
 
-// Admin: toggle whether this channel records. Named website-settings from
-// when it also gated the embed page (removed - the embed/HLS proxy are
-// always available now, there's no way to disable them per channel).
+// Admin: toggle whether the "Your Website" embed player shows this channel
+// (embedEnabled; missing counts as on). The embed switch was removed once
+// and brought back under a new field name, so a websiteEnabled:false left on
+// disk by the old version can't switch anyone off by surprise.
 router.patch('/:id/website-settings', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
 
-  // Opt-in per channel - record-start.sh (in the rtmp container) checks this
-  // via GET /api/rtmp/recording-enabled the moment a publish starts, which
-  // is also where the deployment-wide kill switch (recordingsAvailable() -
-  // RECORDINGS_ENABLED=false or missing R2 config) is enforced. Rejected
-  // here too so turning the toggle on while disabled fails outright instead
-  // of silently storing a setting that'll never actually record.
-  if (req.body.recordingEnabled === true && !recordings.recordingsAvailable()) {
-    return res.status(400).json({ error: 'Recording is disabled in the app config' });
-  }
-
-  if (typeof req.body.recordingEnabled === 'boolean') {
-    channel.recordingEnabled = req.body.recordingEnabled;
+  if (typeof req.body.embedEnabled === 'boolean') {
+    channel.embedEnabled = req.body.embedEnabled;
   }
   writeDb(db);
   res.json(channel);
 });
 
+// Admin: the order outputs are listed in on the channel page. 'website' is
+// the Your website row; everything else is an output id. Display only.
+router.patch('/:id/output-order', requireAuth, (req, res) => {
+  const db = readDb();
+  const channel = ownChannel(db, req);
+  if (!channel) return res.status(404).json({ error: 'Not found' });
+  const order = req.body && req.body.order;
+  if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be a list' });
+  const known = new Set(['website'].concat((channel.outputs || []).map((o) => o.id)));
+  channel.outputOrder = order.filter((id, i) => typeof id === 'string' && known.has(id) && order.indexOf(id) === i);
+  writeDb(db);
+  res.json({ outputOrder: channel.outputOrder });
+});
+
 // Admin: update the title/description used for the embed page's metadata
-// (title tag, meta/OG description, on-screen overlay).
-router.patch('/:id/metadata', requireAuth, (req, res) => {
+// (title tag, meta/OG description, on-screen overlay) - and on a direct
+// YouTube output's broadcast, if it's live.
+router.patch('/:id/metadata', requireAuth, async (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
@@ -177,7 +187,10 @@ router.patch('/:id/metadata', requireAuth, (req, res) => {
     channel.description = req.body.description.trim();
   }
   writeDb(db);
-  res.json(channel);
+  // Direct YouTube/Facebook outputs: update what's live right now, if anything.
+  await youtube.updateBroadcastDetails(channel.id);
+  await facebook.updateBroadcastDetails(channel.id);
+  res.json(readDb().channels[channel.id]);
 });
 
 const MAX_OUTPUTS = 10;
@@ -283,11 +296,53 @@ router.patch('/:id/outputs/:outputId', requireAuth, (req, res) => {
     return res.json(channel);
   }
 
+  // Facebook outputs come from Facebook sign-in (routes/facebookAuth.js);
+  // only the switch can be changed here.
+  if (output.type === 'facebook') {
+    if (typeof req.body.enabled === 'boolean') output.enabled = req.body.enabled;
+    const run = liveOutputs.applySwitch(channel, output);
+    writeDb(db);
+    if (run) run();
+    return res.json(channel);
+  }
+
+  // YouTube outputs come from Google sign-in (routes/youtubeAuth.js); only
+  // the switch and the privacy of future broadcasts can be changed here.
+  if (output.type === 'youtube') {
+    if (typeof req.body.enabled === 'boolean') output.enabled = req.body.enabled;
+    if (req.body.privacyStatus !== undefined) {
+      if (!youtube.PRIVACY_STATUSES.includes(req.body.privacyStatus)) {
+        return res.status(400).json({ error: 'Privacy must be public, unlisted or private' });
+      }
+      output.privacyStatus = req.body.privacyStatus;
+    }
+    // Switched on or off mid-stream: start or end the broadcast now.
+    const run = liveOutputs.applySwitch(channel, output);
+    writeDb(db);
+    if (run) run();
+    return res.json(channel);
+  }
+
   const { errors, update } = validateOutputInput(req.body || {}, { partial: true });
   if (errors.length) return res.status(400).json({ error: errors.join(', ') });
 
   Object.assign(output, update);
   writeDb(db);
+  res.json(channel);
+});
+
+// Admin: the "All sources" switch - Your website and every output on or
+// off together.
+router.patch('/:id/all-outputs', requireAuth, (req, res) => {
+  const db = readDb();
+  const channel = ownChannel(db, req);
+  if (!channel) return res.status(404).json({ error: 'Not found' });
+  if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  channel.embedEnabled = req.body.enabled;
+  (channel.outputs || []).forEach((o) => { o.enabled = req.body.enabled; });
+  const runs = (channel.outputs || []).map((o) => liveOutputs.applySwitch(channel, o)).filter(Boolean);
+  writeDb(db);
+  runs.forEach((run) => run());
   res.json(channel);
 });
 
@@ -301,6 +356,9 @@ router.delete('/:id/outputs/:outputId', requireAuth, (req, res) => {
   channel.outputs = (channel.outputs || []).filter((o) => o.id !== req.params.outputId);
   if (channel.outputs.length === before) return res.status(404).json({ error: 'Output not found' });
 
+  // A YouTube/Facebook output's token goes with it.
+  if (db.youtubeTokens) delete db.youtubeTokens[req.params.outputId];
+  if (db.facebookTokens) delete db.facebookTokens[req.params.outputId];
   writeDb(db);
   res.json(channel);
 });
@@ -314,6 +372,10 @@ router.delete('/:id', requireAuth, (req, res) => {
   (channel.coverImages || []).concat(channel.liveThumbnails || []).forEach((filename) => {
     const p = path.join(UPLOADS_DIR, filename);
     if (fs.existsSync(p)) fs.unlinkSync(p);
+  });
+  (channel.outputs || []).forEach((o) => {
+    if (db.youtubeTokens) delete db.youtubeTokens[o.id];
+    if (db.facebookTokens) delete db.facebookTokens[o.id];
   });
   delete db.channels[req.params.id];
   writeDb(db);
@@ -358,9 +420,12 @@ function registerGalleryRoutes(routeSegment, listField, activeField, namesField)
 
       ch[listField] = ch[listField] || [];
       ch[listField].push(req.file.filename);
-      if (!ch[activeField]) ch[activeField] = req.file.filename;
+      const becameActive = !ch[activeField];
+      if (becameActive) ch[activeField] = req.file.filename;
       writeDb(fresh);
-      res.json(ch);
+      if (!(becameActive && activeField === 'activeLiveThumbnail')) return res.json(ch);
+      // The channel's first Live thumbnail: also onto a live YouTube broadcast.
+      youtube.updateBroadcastThumbnail(ch.id).then(() => res.json(readDb().channels[ch.id]));
     });
   });
 
@@ -386,8 +451,9 @@ function registerGalleryRoutes(routeSegment, listField, activeField, namesField)
     res.json(channel);
   });
 
-  // Set which image in the gallery is currently in use.
-  router.post(`/:id/${routeSegment}/:filename/activate`, requireAuth, (req, res) => {
+  // Set which image in the gallery is currently in use. A Live thumbnail
+  // picked while a direct YouTube output is live goes onto that broadcast too.
+  router.post(`/:id/${routeSegment}/:filename/activate`, requireAuth, async (req, res) => {
     const db = readDb();
     const channel = ownChannel(db, req);
     if (!channel) return res.status(404).json({ error: 'Not found' });
@@ -399,7 +465,9 @@ function registerGalleryRoutes(routeSegment, listField, activeField, namesField)
 
     channel[activeField] = filename;
     writeDb(db);
-    res.json(channel);
+    if (activeField !== 'activeLiveThumbnail') return res.json(channel);
+    await youtube.updateBroadcastThumbnail(channel.id);
+    res.json(readDb().channels[channel.id]);
   });
 
   // Set (or clear, with an empty name) the display name shown for one image -
@@ -426,6 +494,23 @@ function registerGalleryRoutes(routeSegment, listField, activeField, namesField)
     writeDb(db);
     res.json(channel);
   });
+
+  // Reorder the gallery (dragged on the channel page). Must list exactly
+  // the images already there.
+  router.patch(`/:id/${routeSegment}/order`, requireAuth, (req, res) => {
+    const db = readDb();
+    const channel = ownChannel(db, req);
+    if (!channel) return res.status(404).json({ error: 'Not found' });
+    const order = req.body && req.body.order;
+    const current = channel[listField] || [];
+    if (!Array.isArray(order) || order.length !== current.length
+      || new Set(order).size !== order.length || !order.every((f) => current.includes(f))) {
+      return res.status(400).json({ error: 'The images have changed. Reload the page and try again.' });
+    }
+    channel[listField] = order;
+    writeDb(db);
+    res.json(channel);
+  });
 }
 
 // Admin: offline cover gallery (shown whenever the channel isn't live)
@@ -444,10 +529,17 @@ router.get('/:id/status', (req, res) => {
   // this response if some other rule ever ends up matching /api/ paths, so
   // this needs to be explicit here too.
   res.set('Cache-Control', 'no-store');
+  // "Your Website" switched off: the embed player is told the channel is
+  // offline, so it shows the cover image rather than looking broken.
+  const hidden = embedHiddenFor(req, channel, ownsChannel);
   res.json({
     id: channel.id,
     name: channel.name,
-    isLive: channel.isLive,
+    isLive: hidden ? false : channel.isLive,
+    // Already public on the embed/watch pages; lets the Public Link page
+    // show a title edited mid-stream without a reload.
+    title: channel.title || '',
+    description: channel.description || '',
     lastLiveAt: channel.lastLiveAt,
     coverUrl: channel.activeCoverImage ? `/uploads/${channel.activeCoverImage}` : null,
     liveThumbnailUrl: channel.activeLiveThumbnail ? `/uploads/${channel.activeLiveThumbnail}` : null,
@@ -463,102 +555,44 @@ router.get('/:id/viewers', requireAuth, (req, res) => {
   if (!channel) return res.status(404).json({ error: 'Not found' });
 
   res.set('Cache-Control', 'no-store');
-  res.json({ count: plays.countActiveViewers(channel.id) });
+  // Per source - see streamSessions.currentCounts.
+  res.json(streamSessions.currentCounts(channel));
 });
 
-// Admin-only - past recordings across every channel, newest first, each
-// tagged with its channel name for display. Backs the "All channels" option
-// in the dashboard's recordings view.
-router.get('/recordings/all', requireAuth, (req, res) => {
-  const db = readDb();
-  const account = currentAccount(req);
-  const rows = recordings.listRecordings().filter((r) => r.owner === account).map((r) => ({
-    ...r,
-    channelName: (db.channels[r.channelId] && db.channels[r.channelId].name) || 'Deleted channel',
-  }));
-  res.json(rows);
-});
-
-// Admin-only - recordings currently being remuxed/uploaded right now,
-// across every channel. Polled by the Recordings page to show live
-// progress rather than the finished list just silently gaining a new row
-// 5-30 minutes after a stream ends with no visibility in between.
-router.get('/recordings/processing', requireAuth, (req, res) => {
-  const account = currentAccount(req);
-  res.json(recordings.listProcessingJobs().filter((job) => job.owner === account));
-});
-
-// Admin-only - polled by the channel detail page while a recording is
-// active, to show the "still recording after N hours - keep going?" banner.
-// Returns null when there's no in-progress recording to report on (nothing
-// currently recording, or it already finished) - see recordingSessions.js.
-router.get('/:id/recording-session', requireAuth, (req, res) => {
+// Admin-only: the viewer graph and "Last stream" summary on the channel page.
+router.get('/:id/stream-session', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  res.json(recordingSessions.getStatus(channel.streamKey));
+  res.set('Cache-Control', 'no-store');
+  res.json({ session: streamSessions.summary(channel) });
 });
 
-// Admin-only - the answer to that banner's "Keep recording" / "Stop
-// recording" buttons. Body: { continue: boolean }.
-router.post('/:id/recording-session/decision', requireAuth, (req, res) => {
+// Admin-only: the Viewers box's Update button.
+router.post('/:id/stream-session/sample', requireAuth, async (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  const shouldContinue = !!(req.body && req.body.continue);
-  recordingSessions.recordDecision(channel.streamKey, shouldContinue ? 'continue' : 'stop');
-  res.json({ ok: true });
-});
-
-// Admin-only - past recordings for this channel. Never public: recordings
-// live in a private R2 bucket, so this is the only way to get at them.
-router.get('/:id/recordings', requireAuth, (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  res.json(recordings.listRecordings(channel.id));
-});
-
-// Admin-only - a short-lived signed R2 URL for playing/downloading one
-// recording. The browser fetches the video straight from R2 with this, so
-// it's R2's bandwidth serving it, not the droplet's.
-router.get('/:id/recordings/:recordingId/url', requireAuth, async (req, res) => {
-  const db = readDb();
-  const channel = ownChannel(db, req);
-  if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  if (!recordings.listRecordings(channel.id).some((r) => r.id === req.params.recordingId)) {
-    return res.status(404).json({ error: 'Recording not found' });
-  }
-
   try {
-    const url = await recordings.getPlaybackUrl(req.params.recordingId, { download: req.query.download === '1' });
-    if (!url) return res.status(404).json({ error: 'Recording not found' });
-    res.json({ url });
+    await streamSessions.sampleNow(channel.id);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error(`[stream-sessions] Updating viewers for ${channel.id}: ${err.message}`);
   }
+  res.json({ session: streamSessions.summary(channel) });
 });
 
-router.delete('/:id/recordings/:recordingId', requireAuth, async (req, res) => {
+// Admin-only: what the server is receiving from the encoder (Stream health).
+router.get('/:id/health', requireAuth, async (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
-
-  if (!recordings.listRecordings(channel.id).some((r) => r.id === req.params.recordingId)) {
-    return res.status(404).json({ error: 'Recording not found' });
-  }
-
+  res.set('Cache-Control', 'no-store');
   try {
-    const deleted = await recordings.deleteRecording(req.params.recordingId);
-    if (!deleted) return res.status(404).json({ error: 'Recording not found' });
-    res.json({ ok: true });
+    res.json(await streamHealth.health(channel.streamKey));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(502).json({ error: 'Couldn\'t read the stream details from the RTMP server.' });
   }
 });
 
 module.exports = router;
+module.exports.MAX_OUTPUTS = MAX_OUTPUTS;

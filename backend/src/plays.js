@@ -83,7 +83,12 @@ function detectDeviceType(userAgent) {
 
 // Only ever touches the in-memory array - see FLUSH_INTERVAL_MS above for
 // why this deliberately doesn't write to disk itself.
-function recordPlay({ channelId, ip, userAgent }) {
+// Latest heartbeat per viewer per page ("website" embed or "public-link"),
+// kept in memory only, for the dashboard's "watching now" pills. A play row
+// is one per IP per service, so it can't say which page someone is on.
+const liveHeartbeats = new Map();
+
+function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
   ensureLoaded();
 
   const db = readDb();
@@ -101,6 +106,7 @@ function recordPlay({ channelId, ip, userAgent }) {
   if (!channel.isLive) return;
 
   const now = Date.now();
+  liveHeartbeats.set(`${channelId}|${source}|${ip}`, now);
   const nowDate = new Date(now);
   const nowIso = nowDate.toISOString();
 
@@ -144,39 +150,15 @@ function recordPlay({ channelId, ip, userAgent }) {
   dirty = true;
 }
 
-// One row per platform per Restream-reported stream event (a whole
-// audience, not one visitor - see restreamImport.js) - id is deterministic
-// (platform + the Restream event it came from) rather than a random UUID,
-// so re-importing an overlapping date range naturally overwrites the same
-// rows in place with refreshed view counts instead of duplicating them.
-function importedRowId(platform, restreamEventId) {
-  return `restream-${platform}-${restreamEventId}`;
-}
-
-// Upserts a batch of Restream-derived rows (see restreamImport.js for how
-// they're built) - each identified by importedRowId(), so this is the one
-// place that actually implements "re-importing refreshes the numbers"
-// rather than piling up duplicates. Flushed immediately, same reasoning as
-// deletePlays() - this is a deliberate, infrequent admin action expected to
-// durably stick right away, not whenever the periodic flush next happens to run.
-function upsertImportedPlays(rows) {
+// Rows for the direct YouTube/Facebook outputs (see platformStats.js), which
+// carry their own deterministic ids: replaces every existing row whose id
+// starts with `prefix` (one broadcast's total and country rows) with `rows`,
+// so a country that drops out of a refresh doesn't linger.
+function replaceDirectRows(prefix, rows) {
   ensureLoaded();
-  const byId = new Map(plays.map((p, i) => [p.id, i]));
-
-  rows.forEach((row) => {
-    const id = importedRowId(row.platform, row.restreamEventId);
-    const record = Object.assign({}, row, { id });
-    if (byId.has(id)) {
-      plays[byId.get(id)] = record;
-    } else {
-      plays.push(record);
-      byId.set(id, plays.length - 1);
-    }
-  });
-
+  plays = plays.filter((p) => !p.id.startsWith(prefix)).concat(rows);
   dirty = true;
   flush();
-  return rows.length;
 }
 
 // Reads straight from the in-memory array - always fully up to date
@@ -214,11 +196,17 @@ function listPlays({ owner, channelId, from, to } = {}) {
 // who are plausibly still actually watching right now, not just everyone
 // who's ever tuned in.
 function countActiveViewers(channelId) {
-  ensureLoaded();
   const now = Date.now();
-  return plays.filter(
-    (p) => p.channelId === channelId && now - new Date(p.latestPlayAt).getTime() < ACTIVE_VIEWER_WINDOW_MS
-  ).length;
+  const counts = { website: 0, 'public-link': 0 };
+  liveHeartbeats.forEach((at, key) => {
+    if (now - at >= ACTIVE_VIEWER_WINDOW_MS) {
+      liveHeartbeats.delete(key);
+      return;
+    }
+    const [id, source] = key.split('|');
+    if (id === channelId && counts[source] != null) counts[source] += 1;
+  });
+  return counts;
 }
 
 // Admin-only bulk delete from the Stats page. Flushed immediately (rather
@@ -251,4 +239,4 @@ setInterval(flush, FLUSH_INTERVAL_MS).unref();
   });
 });
 
-module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, upsertImportedPlays };
+module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows };

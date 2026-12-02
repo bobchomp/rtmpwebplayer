@@ -21,12 +21,11 @@ services:
     restart: unless-stopped
     mem_limit: 400m
     ports:
-      - "1935:1935" # RTMP ingest - point Restream's Custom RTMP destination here
+      - "1935:1935" # RTMP ingest - point OBS here
     environment:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
     volumes:
       - hls_data:/tmp/hls
-      - recordings_data:/recordings
     networks:
       - internal
 
@@ -46,10 +45,17 @@ services:
       AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET}
       AUTH0_CALLBACK_URL: ${AUTH0_CALLBACK_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
-      RESTREAM_CLIENT_ID: ${RESTREAM_CLIENT_ID:-}
-      RESTREAM_CLIENT_SECRET: ${RESTREAM_CLIENT_SECRET:-}
-      RESTREAM_REDIRECT_URI: ${RESTREAM_REDIRECT_URI:-}
-      RESTREAM_IMPORT_SECRET: ${RESTREAM_IMPORT_SECRET:-}
+      # Direct YouTube output - from the Google Cloud project's OAuth client
+      # (see README's "Direct YouTube output"). Leave unset to hide it.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      # Direct Facebook output - from the Meta app (see README's "Direct
+      # Facebook output"). Leave unset to hide it.
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      FACEBOOK_REDIRECT_URI: ${FACEBOOK_REDIRECT_URI:-}
+      FACEBOOK_CONFIG_ID: ${FACEBOOK_CONFIG_ID:-}
       SESSION_SECRET: ${SESSION_SECRET}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       PUBLIC_HOST: ${PUBLIC_HOST}
@@ -60,18 +66,9 @@ services:
       ALLOWED_EMBED_DOMAINS: ${ALLOWED_EMBED_DOMAINS:-}
       GEOIP_LICENSE_KEY: ${GEOIP_LICENSE_KEY:-}
       LIVE_DELAY_MS: ${LIVE_DELAY_MS:-}
-      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
-      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
-      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
-      RECORDINGS_ENABLED: ${RECORDINGS_ENABLED:-}
-      RECORDING_RETENTION_DAYS: ${RECORDING_RETENTION_DAYS:-}
-      RECORDING_WARN_HOURS: ${RECORDING_WARN_HOURS:-}
-      RECORDING_GRACE_MINUTES: ${RECORDING_GRACE_MINUTES:-}
     volumes:
       - backend_data:/app/data
       - backend_uploads:/app/uploads
-      - recordings_data:/recordings
     depends_on:
       - rtmp
     networks:
@@ -110,6 +107,5 @@ volumes:
   hls_data:
   backend_data:
   backend_uploads:
-  recordings_data:
   caddy_data:
   caddy_config:

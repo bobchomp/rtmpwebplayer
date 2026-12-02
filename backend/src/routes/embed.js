@@ -4,6 +4,7 @@ const { readDb } = require('../db');
 const { frameAncestorsHeader, isDirectNavigation } = require('../embedSecurity');
 const { buildPlayerHtml } = require('../playerPage');
 
+
 const router = express.Router();
 
 router.get('/:channelId', (req, res) => {
@@ -30,6 +31,9 @@ router.get('/:channelId', (req, res) => {
   // iframe, left open across many deploys, silently running old player code
   // until someone thought to manually clear site data.
   res.set('Cache-Control', 'no-store');
+  // With "Your Website" switched off this is still the normal player - it
+  // just never sees the stream as live (see embedHiddenFor), so it shows the
+  // offline cover instead of anything that looks broken.
   res.type('html').send(buildPlayerHtml(channel));
 });
 

@@ -112,8 +112,8 @@ protect on its own.
 ### Accounts
 
 Each address in `ADMIN_EMAIL` is its own, fully separate account. An
-account only ever sees its own channels, and the stats, exports, recordings
-and Restream connection that belong to them - another account's channels
+account only ever sees its own channels, and the stats, exports and
+YouTube/Facebook connections that belong to them - another account's channels
 don't appear anywhere, and asking for one by its ID gets "not found". The
 dashboard footer shows which account you're signed in as. Embed players,
 share links and RTMP ingest are public per channel and work the same for
@@ -127,8 +127,7 @@ comes back if the address is re-added. An account is identified by its
 email, so changing someone's address means their data stays with the old
 one.
 
-Data from before accounts existed (channels, stats, recordings and the
-Restream connection) belongs to the **first** address in `ADMIN_EMAIL`,
+Data from before accounts existed (channels and stats) belongs to the **first** address in `ADMIN_EMAIL`,
 assigned automatically the first time the app starts. Keep your own address
 first.
 
@@ -149,7 +148,8 @@ Log in, click **Create channel**, give it a name. You'll get:
 
 - An **RTMP URL** (shared across all channels: `rtmp://<host>:1935/live`)
 - A **stream key** (unique per channel, secret)
-- An **embed code** you can copy straight into your website
+- An **embed code** you can copy straight into your website (the channel
+  page's **Website HTML** button)
 
 ## 4. Point your encoder at it
 
@@ -166,7 +166,8 @@ flips to "live" for anyone viewing the embed too.
 
 ## 5. Embed the player
 
-Paste the embed code from the dashboard into your website's HTML, e.g.:
+Click **Website HTML** on the channel page and paste the code into your
+website's HTML, e.g.:
 
 ```html
 <iframe
@@ -356,9 +357,16 @@ streaming on the left, the outputs it fans out to on the right.
 The right panel on a channel's detail page lists everywhere that channel's
 stream goes:
 
-- **Your Website** - the embed player itself (see above). Always available
-  for every channel, with no on/off toggle - there's no way to disable the
-  embed page or its video URLs short of deleting the channel. The player's
+- **Your Website** - the embed player itself (see above). On by default;
+  switching it off makes the embed player look offline to visitors (cover
+  image, no video) even while you're streaming, so it doesn't look broken.
+  The channel's owner still sees the stream, so the dashboard preview keeps
+  working, and the Public Link is unaffected. Done by telling the embed's
+  status poll the channel isn't live and refusing its video requests (see
+  `embedHiddenFor()` in `embedSecurity.js`). Stored as `embedEnabled` - a deliberately new
+  field, since an earlier toggle (`websiteEnabled`) was removed after it
+  was left off by mistake, and old `websiteEnabled: false` values may still
+  be on disk. The player's
   pause/play control is always greyed out (never hidden) once playback
   starts, so there's no way for a viewer to stop it from there - volume
   and fullscreen are unaffected, and the initial "click to watch" button
@@ -388,22 +396,130 @@ stream goes:
     button, but deleting the output and adding a new one issues a fresh,
     unguessable link and immediately invalidates the old one.
 
+### Direct YouTube output
+
+**+ Add output → YouTube** signs in with Google and connects a YouTube
+channel to that app channel - no stream key to copy. Each time the channel
+goes live, the app creates a YouTube broadcast with its title, description
+and the privacy chosen on the output (Public/Unlisted/Private), sets the
+channel's active **Live thumbnail** as its thumbnail (converted to a 1280px
+JPEG; needs a phone-verified YouTube channel), and relays the stream to it.
+YouTube starts the broadcast itself when the video arrives. When the stream
+stops, the app ends the broadcast 15 seconds later (or deletes it if it never
+went live) instead of waiting minutes for YouTube to notice; reconnecting
+within those 15 seconds carries on in the same broadcast. Saving a new title or
+description, or picking a different Live thumbnail, while live updates the
+broadcast. The output's status line shows
+what happened, with a link to the broadcast while live. Switching the output
+on mid-stream starts a broadcast within a few seconds; switching it off
+stops sending and ends the broadcast 15 seconds later (switching back on
+within that time carries on in the same one). The same goes for Facebook,
+and custom RTMP outputs start and stop mid-stream too.
+
+How it works: the output keeps one reusable YouTube stream (a fixed ingest
+URL/key, created on first use). On publish (or when switched on mid-stream,
+see `liveOutputs.js`), the output gets a fresh `session` id and `youtube.js`
+creates and binds a new broadcast; `/relay-targets` only lists the YouTube
+target once that's done. `relay-start.sh` checks `/relay-targets` every 3
+seconds for the whole stream, starting relays for outputs that appear and
+stopping ones that disappear. The Google refresh
+token is kept in `db.youtubeTokens[outputId]`, never on the output, so it
+never reaches the browser; deleting the output deletes it.
+
+One-time Google Cloud setup (one project serves both sites):
+
+1. At [console.cloud.google.com](https://console.cloud.google.com), enable
+   the **YouTube Data API v3**.
+2. **Google Auth Platform**: Audience External; Branding with the home page,
+   `/privacy.html` and `rossmackenzie.co.uk` as authorised domain (no logo -
+   a logo forces Google's review); Data access scope `.../auth/youtube`.
+3. **Clients → Create client**, Web application, with redirect URIs
+   `https://stream.<domain>/api/youtube/callback` and
+   `https://dev.stream.<domain>/api/youtube/callback`.
+4. **Audience → Publish app** (In production). In Testing mode Google expires
+   the connection every 7 days. Without Google's review, signing in shows a
+   one-time "Google hasn't verified this app" screen (Advanced → continue),
+   and the project is capped at 100 users ever.
+5. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`
+   (that site's own callback URL) in each site's `.env`.
+
+### Direct Facebook output
+
+**+ Add output → Facebook** signs in with Facebook and connects one of your
+Facebook **Pages** (Facebook only lets apps go live on Pages, not personal
+profiles); if you manage several, the channel page asks which. Each go-live
+creates a live video on the Page with the channel's title and description
+and relays the stream to the one-off RTMPS address Facebook returns. Title or
+description edits while live update it; 15 seconds after the stream stops
+the app ends it (a reconnect within that carries on in the same live video).
+There's no API for a live video's thumbnail, so that's set on Facebook.
+
+It works like the YouTube output (`facebook.js`, same output shape - see
+`platformOutputs.js` and `PLATFORMS` in `rtmpHooks.js`). The Page token is
+kept in `db.facebookTokens[outputId]`; it doesn't expire, since it's issued
+from a long-lived user token. The relay's ffmpeg must support `rtmps://`.
+
+One-time Meta setup (one app serves both sites):
+
+1. At [developers.facebook.com](https://developers.facebook.com), **Create
+   App** with the **Manage everything on your Page** use case, and add the
+   permissions `pages_show_list`, `pages_read_engagement` and
+   `pages_manage_posts` (Page live video doesn't need `publish_video`).
+2. **Facebook Login for Business → Settings**: Client and Web OAuth login
+   and Enforce HTTPS on; Valid OAuth Redirect URIs
+   `https://stream.<domain>/api/facebook/callback` and
+   `https://dev.stream.<domain>/api/facebook/callback`. If the app has
+   **Configurations**, create one (User access token; Pages; the three
+   permissions) and use its ID as `FACEBOOK_CONFIG_ID`.
+3. **App settings → Basic**: app domain, privacy policy URL and
+   `/data-deletion.html` as the data deletion instructions URL.
+4. Leave the app **Unpublished** (Development mode): it then works, without
+   Meta's App Review, for anyone with a role on the app - its creator
+   automatically; add others under **App roles**.
+5. Set `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` (that
+   site's own callback URL) and optionally `FACEBOOK_CONFIG_ID` in each
+   site's `.env`.
+
+### YouTube & Facebook views on the Stats page
+
+For broadcasts made by the direct YouTube/Facebook outputs (not Restream),
+`platformStats.js` records each one in `db.platformBroadcasts` and turns it
+into Stats rows - so views are fetched for exactly that broadcast, with no
+guessing which channel it belonged to:
+
+- **Peak/Avg Live:** viewers watching right now are sampled every minute
+  while live (YouTube `concurrentViewers`, Facebook `live_views`).
+- **Views:** total views (live plus replay), fetched 10 minutes after the
+  stream ends, then daily for a week, then weekly until five weeks after.
+  **Refresh now** on the Stats page fetches them straight away.
+- **YouTube by country:** one extra row per country (YouTube Analytics, a day
+  or two behind). These add up to the total row (Country "All"), so the
+  Template export counts only total rows.
+- Deleting a row on the Stats page keeps it deleted through refreshes.
+
+Needs, for YouTube: the **YouTube Analytics API** enabled in the Google Cloud
+project and the `yt-analytics.readonly` scope added to Data access
+(connections made before that need re-adding to get countries); for
+Facebook: `read_insights` added to the Meta app and its Configuration (views
+stay blank without it; streaming works either way).
+
 ## Viewer stats
 
 Click **Stats** next to Log out to see who's watched each channel - one row
 per viewer's watch session (starting playback again after a 30+ minute gap
 counts as a new row; anything within that just updates "Latest Play"), with
 Latest Play, Channel, Title and Description (whatever the stream's title and
-description were set to at the time), Platform (see "Importing Restream
-stats" below), Views, Type (Mobile/Desktop), IP Address, Country, Region,
+description were set to at the time), Platform (Website, YouTube or
+Facebook), Views, Type (Mobile/Desktop), IP Address, Country, Region,
 City, and First Play. Filter by channel and/or date range (or click
 **Today** to set both to today in one click), and export the
 currently-filtered rows as a CSV, Excel, or PDF via the **Export** buttons.
 
-While a channel is live, its detail page also shows a "N watching" badge in
-the top-right corner of the preview, based on who's pinged in the last 90
-seconds - dashboard-only, never shown or reachable on the public embed,
-watch page, or any public route. Checking your own stream from the
+While a channel is live, its detail page also shows a "N watching" pill
+next to each output (website and Public Link from who's pinged in the last
+90 seconds, YouTube and Facebook from their own live counts) - dashboard-only,
+never shown or reachable on the public embed, watch page, or any public
+route. Checking your own stream from the
 dashboard doesn't count as a viewer or show up in the Stats history either.
 
 Country/Region/City need an IP-to-location lookup, which is optional:
@@ -417,129 +533,11 @@ The backend downloads MaxMind's free GeoLite2 City database on startup (and
 refreshes it weekly to keep boundaries current) - no key means those three
 columns just stay blank; everything else on the Stats page works either way.
 
-### Importing Restream stats
+### Older rows imported from Restream
 
-This app's own tracking only ever sees visits to your own site's embedded
-player - if Restream also relays your stream to YouTube or Facebook as
-native destinations (not this app's own RTMP ingest, which Restream treats
-as a Custom RTMP destination it has no analytics access to at all), those
-platforms' view counts are otherwise invisible here. The Stats page's
-**Import from Restream** button pulls them in as their own rows, tagged
-`YouTube`/`Facebook` in the new Platform column with a view count in Views
-- one row per platform per stream, not one per individual viewer, since
-that's the most granular data any platform hands to a third party for
-privacy reasons (not a Restream-specific limitation).
-
-Attribution to one of your channels is done by matching the stream's timing
-against whichever of your channels was actually live then (via a
-recording, if you have that enabled, or failing that, your own site's
-viewer records for that window) - reliable as long as only one stream is
-ever running on your Restream account at once. Anything it can't place
-automatically shows up in the import preview with a channel picker, so
-you can assign it by hand before confirming.
-
-1. Sign up/log in at [developers.restream.io](https://developers.restream.io)
-   and create an application (the exact steps mirror the Auth0 walkthrough
-   above - register an app, get a Client ID/Secret, set an allowed
-   callback URL).
-2. Set the callback URL to:
-   ```
-   https://<PUBLIC_HOST>/api/restream/callback
-   ```
-3. Add the resulting credentials to `.env` as `RESTREAM_CLIENT_ID` /
-   `RESTREAM_CLIENT_SECRET` / `RESTREAM_REDIRECT_URI` (the same callback URL
-   from step 2).
-4. From the Stats page, click **Connect Restream**, then **Import from
-   Restream** - pick a date range, **Preview** what would be imported
-   (assign a channel by hand to anything unmatched), then **Import**.
-   Re-importing a range you've already imported refreshes those streams'
-   numbers rather than duplicating them - useful since YouTube view counts
-   in particular keep climbing for a while after a stream ends.
-
-Leave `RESTREAM_CLIENT_ID`/`RESTREAM_CLIENT_SECRET`/`RESTREAM_REDIRECT_URI`
-unset to skip this entirely - the rest of the Stats page works the same
-either way.
-
-### Automatic weekly import
-
-The same import can run on a schedule from an external cron service such
-as [cron-job.org](https://cron-job.org), so Monday's stats are already in
-without anyone clicking through the preview. Each run imports the last 14
-days, which also refreshes the previous week's streams whose YouTube counts
-kept climbing. One run imports for every account that has Restream
-connected, each into its own channels only, so a single cron job covers
-everyone. Streams it can't match to one of that account's channels are
-skipped and counted in the response; assign those by hand from the normal
-import preview.
-
-1. Generate a secret on the server with `openssl rand -hex 32`, add it to
-   `.env` as `RESTREAM_IMPORT_SECRET`, and redeploy the backend.
-2. Each account that wants scheduled imports connects its own Restream from
-   its Stats page - the scheduled run reuses those connections.
-3. In cron-job.org, create a job:
-   - **URL:** `https://<PUBLIC_HOST>/api/stats/restream/auto-import`
-   - **Schedule:** Mondays, at whatever time suits
-   - **Advanced → Request method:** `POST`
-   - **Advanced → Headers:** `Authorization` = `Bearer <your secret>`
-   - **Notifications:** turn on "notify on failure", so an expired Restream
-     connection or a bad secret emails you instead of failing silently.
-
-Add `?days=N` to the URL (1-60) to import a different window. The endpoint
-returns `404` while `RESTREAM_IMPORT_SECRET` is unset, `401` for a wrong
-secret, and a per-account breakdown under `accounts`. If any account's
-import fails (for example, its Restream needing to be reconnected), the
-others still run, and the response is a `500` naming the account and the
-reason, so cron-job.org's failure notification fires.
-
-## Recording streams
-
-Turn on **Record streams** in a channel's detail page and every future
-broadcast on that channel gets saved automatically - admin-only, never a
-public feature. To actually watch/manage what's been recorded, click
-**Recordings** next to Log out: pick a channel from the dropdown there and
-see everything recorded for it, each with its date, duration, and size, plus
-**Play** (opens the video in a new tab via a short-lived, 10-minute signed
-link - your browser fetches it straight from R2, not through your droplet)
-and **Delete**. Recordings are uploaded to a private Cloudflare R2 bucket -
-not a public one, nobody can reach them by URL, only through this page.
-
-### One-time Cloudflare R2 setup
-
-1. In the Cloudflare dashboard, open **R2 Object Storage** and create a
-   bucket (any name, doesn't need to be public).
-2. Under **R2 → Manage API Tokens**, create a token with **Object Read &
-   Write** permission, scoped to that bucket.
-3. Note your **Account ID** (shown on the R2 overview page) and the **Access
-   Key ID** / **Secret Access Key** from the token you just created.
-4. Add all four to `.env`:
-   ```
-   R2_ACCOUNT_ID=...
-   R2_ACCESS_KEY_ID=...
-   R2_SECRET_ACCESS_KEY=...
-   R2_BUCKET_NAME=your-bucket-name
-   ```
-   then `docker compose up -d --build` (this also needs `ffmpeg` in the
-   backend's image, already included).
-
-Without R2 configured (or with `RECORDINGS_ENABLED=false` set explicitly,
-even if R2 is configured), recording is off deployment-wide: the
-**Recordings** page and the **Record streams** toggle both show a
-"Recording is disabled in the app config" notice instead of doing anything,
-rather than the toggle silently having no effect.
-
-### How it works, if you're curious
-
-nginx-rtmp records the raw incoming stream (via the same `exec_publish`
-mechanism the custom RTMP relays use) to a shared volume as MPEG-TS,
-stream-copied - no re-encoding, so it costs almost nothing in CPU. Once the
-stream ends, the backend remuxes that into a proper, seekable MP4 (again a
-stream copy, not a re-encode - fast and cheap either way), uploads it to R2,
-records the metadata, and deletes both local temp files - nothing recording-
-related is left sitting on your droplet's own disk once it succeeds.
-
-Optionally, set `RECORDING_RETENTION_DAYS` in `.env` to automatically delete
-recordings older than that many days - leave it unset to keep everything
-until you delete it yourself.
+Before the direct YouTube/Facebook outputs, YouTube and Facebook view
+counts were imported from Restream. That import has been removed; rows it
+already brought in stay in the stats like any other.
 
 ## Dev/staging deployment
 
@@ -571,9 +569,8 @@ to mirror exactly what's live in production.
 4. Copy `.env.example` to `.env` and fill it in - same shape as
    production's, but every variable here is dev's own (no `DEV_` prefix
    needed, since this is already a dedicated file). `AUTH0_CLIENT_ID`/
-   `AUTH0_CLIENT_SECRET` and `RESTREAM_CLIENT_ID`/`RESTREAM_CLIENT_SECRET`
-   reuse the same values as production (same Auth0 tenant/Restream app) -
-   just add this domain's own callback URL to each of their allowed
+   `AUTH0_CLIENT_SECRET` reuse the same values as production (same Auth0
+   tenant) - just add this domain's own callback URL to its allowed
    redirect URIs, since the domain differs.
 5. In Cloudflare DNS, add an **A record** for `dev.stream.rossmackenzie.co.uk`
    pointing at the same droplet IP as `stream.rossmackenzie.co.uk`.
@@ -581,6 +578,17 @@ to mirror exactly what's live in production.
 7. Point your encoder at `rtmp://<droplet-ip>:1936/live` (note the different
    port from production's 1935) and visit
    `https://dev.stream.rossmackenzie.co.uk/dashboard` to manage it.
+
+### PIN lock
+
+Set `DEV_SITE_PIN` in dev's `.env` and the whole dev site asks for that PIN
+before showing anything, Auth0 login included. Once entered, it's remembered
+in that browser for 30 days. Five wrong tries locks an IP out for 15
+minutes. Changing the PIN signs every browser out of the PIN. Leave it unset
+for an open site. It only applies to the dev site, never production. The
+only things that skip it are nginx-rtmp's internal webhooks, `/healthz`, and
+the stylesheet/fonts/favicon the PIN page itself uses. That means dev embeds
+on other websites show the PIN page too.
 
 ### Day to day
 
@@ -622,10 +630,8 @@ service names to rebuild only specific ones, same as
 A bare `./deploy.sh` (no service names) asks a second question before the
 live check: whether to rebuild the RTMP ingest server too (`rtmp` in
 production, `dev-rtmp` in dev), defaulting to no. That's deliberate -
-rebuilding it doesn't just drop the live connection, it also kills any
-in-progress recording's ffmpeg process outright, before it gets a chance to
-hand off to the backend for upload, stranding the raw file until someone
-notices and reprocesses it by hand. Most deploys only touch application code
+rebuilding it drops the live connection, and with it every relay to
+YouTube, Facebook and other outputs. Most deploys only touch application code
 (`backend/`), so most of the time you want "no" here and only rebuild rtmp
 when you've actually changed something under `rtmp/`. Naming services
 explicitly (including `rtmp`/`dev-rtmp` itself) skips this question - you've

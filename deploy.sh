@@ -33,15 +33,13 @@ for arg in "$@"; do
 done
 
 # Rebuilding rtmp restarts the container actually holding the live RTMP
-# connection - that drops any live stream outright, and (worse) can
-# silently strand an in-progress recording's raw file forever if ffmpeg's
-# finalize-and-upload handoff gets killed mid-flight (see README's
-# recordings troubleshooting). Only asked on a bare "rebuild everything" run
+# connection - that drops any live stream outright, along with its relays
+# to YouTube, Facebook and other outputs. Only asked on a bare "rebuild everything" run
 # with no services named - naming specific services, or --force, means
 # you've already made that call.
 REBUILD_RTMP=true
 if [ "$FORCE" = false ] && [ ${#ARGS[@]} -eq 0 ]; then
-  read -r -p "Rebuild the RTMP ingest server too? This drops any live stream and can strand an in-progress recording. [y/N] " RTMP_REPLY
+  read -r -p "Rebuild the RTMP ingest server too? This drops any live stream. [y/N] " RTMP_REPLY
   case "$RTMP_REPLY" in
     y|Y|yes|YES) ;;
     *) REBUILD_RTMP=false ;;
@@ -95,7 +93,7 @@ if [ "$FORCE" = false ]; then
     if [ "$REBUILD_RTMP" = true ]; then
       echo "Rebuilding now will drop the RTMP connection and cut the stream(s) above."
     else
-      echo "RTMP itself isn't being rebuilt, so the stream(s) above should keep running - but a recording finishing mid-restart could still fail to upload."
+      echo "RTMP itself isn't being rebuilt, so the stream(s) above should keep running."
     fi
     read -r -p "Deploy anyway? [y/N] " REPLY
   else
