@@ -25,9 +25,17 @@ rtmp {
             # sent an unpublish - without this, nginx has no way to tell the
             # two apart, so a broadcaster who vanishes without clicking
             # "Stop Streaming" would otherwise leave the channel "live"
-            # forever, along with the recording/relay ffmpeg processes tied
-            # to it, which just keep running indefinitely too.
+            # forever, along with the relay ffmpeg processes tied to it,
+            # which just keep running indefinitely too.
             drop_idle_publisher 10s;
+
+            # Players here (the relay ffmpegs) get nothing until
+            # the first video keyframe. Without this, an encoder whose picture
+            # starts a few seconds after its sound (a long keyframe interval)
+            # can leave a relay thinking the stream is audio-only - YouTube
+            # then refuses it and the broadcast sits on "Waiting".
+            wait_key on;
+            wait_video on;
 
             # Only this container may play RTMP directly; public playback goes
             # through HLS via the backend proxy, never raw RTMP.
@@ -39,15 +47,10 @@ rtmp {
             on_publish http://backend:4000/api/rtmp/on_publish?secret=${WEBHOOK_SECRET};
             on_publish_done http://backend:4000/api/rtmp/on_publish_done?secret=${WEBHOOK_SECRET};
 
-            # Optionally relays the stream on to custom RTMP outputs - the
+            # Optionally relays the stream on to custom RTMP / YouTube outputs - the
             # scripts check with the backend themselves for whether/where to relay.
             exec_publish /usr/local/bin/relay-start.sh $name;
             exec_publish_done /usr/local/bin/relay-stop.sh $name;
-
-            # Optionally records the stream to a shared volume - same idea,
-            # the scripts check with the backend for whether recording is on.
-            exec_publish /usr/local/bin/record-start.sh $name;
-            exec_publish_done /usr/local/bin/record-stop.sh $name;
 
             hls on;
             hls_path /tmp/hls;
@@ -72,6 +75,12 @@ http {
 
         # Internal only (not published to the host) - the backend proxies
         # requests here using the secret stream key, viewers never see it.
+        # Internal only too - the backend reads what the encoder is sending
+        # (bitrate, resolution, frame rate) for the Stream health box.
+        location = /stat {
+            rtmp_stat all;
+        }
+
         location /hls/ {
             types {
                 application/vnd.apple.mpegurl m3u8;

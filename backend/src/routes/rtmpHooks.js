@@ -1,9 +1,8 @@
 const express = require('express');
-const fs = require('fs');
 const { readDb, writeDb } = require('../db');
-const recordings = require('../recordings');
-const recordingSessions = require('../recordingSessions');
 const { secretMatches } = require('../safeCompare');
+const streamSessions = require('../streamSessions');
+const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
 
 const router = express.Router();
 
@@ -52,9 +51,19 @@ router.post('/on_publish', (req, res) => {
   const channel = findChannelByKey(db, streamKey);
   if (!channel) return res.status(403).send('Invalid stream key');
 
+  // Direct YouTube/Facebook outputs: mark this publish with a fresh session
+  // id and start creating the broadcast now, so it's ready (and the relay
+  // released) within seconds. See liveOutputs.js. `publishing` tells the
+  // output switches (and the relay) that the encoder is connected.
+  channel.publishing = true;
+  const starts = (channel.outputs || []).map((output) => beginOutput(channel, output)).filter(Boolean);
+  writeDb(db);
+
   // Respond immediately so the publish isn't delayed - nginx is waiting on
   // this HTTP response to decide whether to accept the connection at all.
   res.status(200).send('OK');
+
+  starts.forEach((start) => start());
 
   cancelPendingLive(channel.id);
   pendingLiveTimers[channel.id] = setTimeout(() => {
@@ -69,6 +78,7 @@ router.post('/on_publish', (req, res) => {
       freshChannel.isLive = true;
       freshChannel.lastLiveAt = new Date().toISOString();
       writeDb(freshDb);
+      streamSessions.start(channel.id);
     } catch (err) {
       console.error(`Failed to flip channel ${channel.id} live:`, err.message);
     }
@@ -80,20 +90,30 @@ router.post('/on_publish_done', (req, res) => {
   if (!checkSecret(req, res)) return;
 
   const streamKey = req.body.name;
-  recordingSessions.endSession(streamKey);
   const db = readDb();
   const channel = findChannelByKey(db, streamKey);
   if (channel) {
     cancelPendingLive(channel.id);
     channel.isLive = false;
+    channel.publishing = false;
+    // YouTube/Facebook broadcasts: kept for a short grace period so a quick
+    // reconnect carries on in the same one, then ended (see liveOutputs.js).
+    const finishes = (channel.outputs || []).map((output) => endOutput(channel, output, 'Stream stopped')).filter(Boolean);
     writeDb(db);
+    try {
+      streamSessions.end(channel.id);
+    } catch (err) {
+      console.error(`Failed to end the stream session for ${channel.id}:`, err.message);
+    }
+    finishes.forEach((finish) => finish());
   }
   res.status(200).send('OK');
 });
 
 // Internal only (protected by WEBHOOK_SECRET) - used by the rtmp container's
-// relay-start.sh script (polled a few times just after publish starts) to
-// find every custom RTMP output currently enabled for this stream.
+// relay-start.sh script, polled every few seconds for the whole stream, to
+// find every output it should be sending to right now. Outputs switched on
+// mid-stream are picked up and ones switched off are stopped.
 //
 // Plain text, one "id<TAB>rtmp-url" pair per line (tab rather than a more
 // common character like "|" or "," since neither is guaranteed absent from
@@ -105,6 +125,9 @@ router.get('/relay-targets', (req, res) => {
   const db = readDb();
   const channel = findChannelByKey(db, streamKey);
   if (!channel) return res.type('text/plain').send('');
+  // The encoder has gone: tells relay-start.sh to stop its relays and exit,
+  // in case relay-stop.sh didn't get to it.
+  if (channel.publishing === false) return res.status(410).type('text/plain').send('');
 
   const lines = [];
 
@@ -112,82 +135,14 @@ router.get('/relay-targets', (req, res) => {
     if (!output.enabled) return;
     if (output.type === 'rtmp' && output.rtmpUrl && output.streamKey) {
       lines.push(`${output.id}\t${output.rtmpUrl}/${output.streamKey}`);
+    } else if (PLATFORMS[output.type] && output.session && output.broadcastId && output.ingestUrl) {
+      // Only once this publish's broadcast is created and bound, so YouTube
+      // sees the video arrive for that broadcast and starts it.
+      lines.push(`${output.id}\t${output.ingestUrl}`);
     }
   });
 
   res.type('text/plain').send(lines.join('\n'));
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - checked once by the rtmp
-// container's record-start.sh script right as a publish starts, so recording
-// (an opt-in, per-channel setting) can be turned on/off from the dashboard
-// without touching nginx config. Plain "yes"/"no" text, same style as
-// relay-targets above.
-//
-// recordingsAvailable() is the deployment-wide kill switch, checked ahead
-// of the per-channel setting - covers both an explicit RECORDINGS_ENABLED=false
-// and R2 simply not being configured, so recording can't silently fill this
-// container's disk with raw files that never get uploaded.
-router.get('/recording-enabled', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  if (!recordings.recordingsAvailable()) {
-    return res.type('text/plain').send('no');
-  }
-
-  const streamKey = req.query.streamKey;
-  const db = readDb();
-  const channel = findChannelByKey(db, streamKey);
-  const enabled = !!(channel && channel.recordingEnabled);
-  if (enabled) recordingSessions.startSession(streamKey, channel.id);
-  res.type('text/plain').send(enabled ? 'yes' : 'no');
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - polled every ~30s by
-// record-start.sh's own background watcher for as long as ffmpeg is
-// running. Past RECORDING_WARN_HOURS this is what actually decides whether
-// the recording keeps going - see recordingSessions.js for the warn/grace/
-// auto-stop logic, and the "Continue recording?" prompt on the channel
-// detail page for how an admin answers it.
-router.get('/recording-should-continue', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  const streamKey = req.query.streamKey;
-  res.type('text/plain').send(recordingSessions.checkShouldContinue(streamKey));
-});
-
-// Internal only (protected by WEBHOOK_SECRET) - called by record-stop.sh
-// once ffmpeg has actually finished writing the raw recording file. Kicks
-// off the remux + R2 upload in the background - deliberately not awaited,
-// since record-stop.sh doesn't wait on the response either (it backgrounds
-// this call and moves on).
-router.post('/recording-done', (req, res) => {
-  if (!checkSecret(req, res)) return;
-
-  const streamKey = req.body.streamKey;
-  const rawFilePath = req.body.file;
-  res.status(200).send('OK');
-
-  if (streamKey) recordingSessions.endSession(streamKey);
-  if (!streamKey || !rawFilePath) return;
-  if (!recordings.isRawRecordingPath(rawFilePath, streamKey)) {
-    console.warn(`[recording-done] Ignoring unexpected file path: ${rawFilePath}`);
-    return;
-  }
-
-  const db = readDb();
-  const channel = findChannelByKey(db, streamKey);
-  if (!channel) {
-    // No channel to attribute this to (e.g. deleted mid-stream) - nothing
-    // useful to do with the file, so just clean it up rather than leaving
-    // it on disk forever.
-    fs.rm(rawFilePath, { force: true }, () => {});
-    return;
-  }
-
-  recordings.processFinishedRecording({ channel, rawFilePath }).catch((err) => {
-    console.error(`Failed to process recording for channel ${channel.id}:`, err.message);
-  });
 });
 
 module.exports = router;

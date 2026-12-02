@@ -12,10 +12,11 @@ function ensureDb() {
 }
 
 // Transparently upgrades older channel shapes into the current unified
-// channel.outputs array. Also drops anything left from the removed YouTube
-// relay (old per-channel connection fields and 'youtube' outputs), so the
-// Google tokens they held stop being stored. Idempotent - a no-op on every
-// read after the first.
+// channel.outputs array. Also drops anything left from the first, removed
+// YouTube relay (old per-channel connection fields, and 'youtube' outputs
+// that kept their Google token on the output itself), so those tokens stop
+// being stored. Current YouTube outputs keep theirs in db.youtubeTokens - see
+// youtube.js. Idempotent - a no-op on every read after the first.
 const LEGACY_YOUTUBE_FIELDS = ['youtube', 'youtubeEnabled', 'youtubeBroadcastId', 'youtubeIngestAddress', 'youtubeStreamName'];
 
 function migrateChannel(channel) {
@@ -30,7 +31,10 @@ function migrateChannel(channel) {
   }
 
   LEGACY_YOUTUBE_FIELDS.forEach((field) => delete channel[field]);
-  channel.outputs = channel.outputs.filter((output) => output.type !== 'youtube');
+  // Left by the removed "Send title to Restream" feature.
+  delete channel.restreamTitleSync;
+  delete channel.restreamTitleSyncStatus;
+  channel.outputs = channel.outputs.filter((output) => !(output.type === 'youtube' && 'refreshToken' in output));
 
   return channel;
 }
@@ -39,6 +43,10 @@ function readDb() {
   ensureDb();
   const db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
   Object.values(db.channels || {}).forEach(migrateChannel);
+  // The Restream connection was removed; its stored sign-in goes too.
+  // Rows already imported from it stay in the stats.
+  delete db.restream;
+  delete db.restreamAccounts;
   return db;
 }
 

@@ -1,7 +1,8 @@
 const express = require('express');
 const { Readable } = require('stream');
 const { readDb } = require('../db');
-const { isRefererAllowed, isDirectNavigation } = require('../embedSecurity');
+const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
+const { ownsChannel } = require('../accounts');
 
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
@@ -29,6 +30,9 @@ router.get('/:channelId/:file', async (req, res) => {
   const db = readDb();
   const channel = db.channels[channelId];
   if (!channel) return res.status(404).send('Not found');
+
+  // "Your Website" switched off: no video for the embed player.
+  if (embedHiddenFor(req, channel, ownsChannel)) return res.status(404).send('Not found');
 
   const target = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}/${file}`;
 

@@ -1,7 +1,6 @@
 require('dotenv').config();
 
-// Before any other module loads: some (recordings.js) start background jobs
-// on require that read channel ownership.
+// Before any other module loads, so everything reads the migrated ownership.
 require('./accounts').migrateOwnership();
 
 const express = require('express');
@@ -17,11 +16,14 @@ const rtmpHooks = require('./routes/rtmpHooks');
 const hlsProxy = require('./routes/hlsProxy');
 const embed = require('./routes/embed');
 const watch = require('./routes/watch');
-const restreamAuth = require('./routes/restreamAuth');
+const youtubeAuth = require('./routes/youtubeAuth');
+const youtube = require('./youtube');
+const facebookAuth = require('./routes/facebookAuth');
+const facebook = require('./facebook');
 const statsRoutes = require('./routes/stats');
-const recordings = require('./recordings');
 const geoip = require('./geoip');
 const { requireAuth } = require('./authMiddleware');
+const { devPinGate } = require('./devPin');
 const { IS_DEV_SITE, withDevBanner, stripDevSiteLinkOnDevSite, stripStatusLinkOnDevSite } = require('./devBanner');
 
 // Anyone who knows the session secret can forge an admin session cookie, so
@@ -58,6 +60,9 @@ const SERVER_STARTED_AT = new Date().toISOString();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true })); // nginx-rtmp posts form-encoded webhooks
+
+// Dev site only (no-op on production): everything below needs the PIN.
+app.use(devPinGate);
 
 app.use(
   session({
@@ -106,11 +111,9 @@ app.get('/api/config', (req, res) => {
     // (or an unproxied hostname) so the dashboard shows a working RTMP URL.
     rtmpHost: process.env.RTMP_PUBLIC_HOST || process.env.PUBLIC_HOST || req.hostname,
     rtmpPort: process.env.RTMP_PORT || 1935,
-    // See recordings.js's recordingsAvailable() - true unless RECORDINGS_ENABLED=false
-    // or R2 isn't configured. rtmpHooks.js's /recording-enabled is the real
-    // enforcement point; this just lets the dashboard warn up front instead
-    // of a toggle silently doing nothing.
-    recordingsEnabled: recordings.recordingsAvailable(),
+    // Shows "YouTube" in the Add output popup when Google keys are set.
+    youtubeEnabled: youtube.isConfigured(),
+    facebookEnabled: facebook.isConfigured(),
     serverStartedAt: SERVER_STARTED_AT,
   });
 });
@@ -125,7 +128,8 @@ app.use('/api', authRoutes);
 app.use('/auth', auth0Routes);
 app.use('/api/channels', channelRoutes);
 app.use('/api/rtmp', rtmpHooks);
-app.use('/api/restream', restreamAuth);
+app.use('/api/youtube', youtubeAuth);
+app.use('/api/facebook', facebookAuth);
 app.use('/api/stats', statsRoutes);
 app.use('/live', hlsProxy);
 app.use('/embed', embed);
