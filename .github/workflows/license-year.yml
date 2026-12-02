@@ -1,0 +1,50 @@
+# Keeps the copyright year in LICENSE and the README current: on 1 January
+# it changes "Copyright (c) 2026" (or "2026-<last year>") to "2026-<this
+# year>" on main and dev, and commits it. Can also be run by hand from the
+# Actions tab. Does nothing when the year is already right.
+name: Update license year
+
+on:
+  schedule:
+    - cron: '7 0 1 1 *' # 00:07 UTC on 1 January
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Update the year on main and dev
+        run: |
+          set -euo pipefail
+          FIRST=2026
+          YEAR=$(date -u +%Y)
+          if [ "$YEAR" -le "$FIRST" ]; then
+            echo "Still $FIRST - nothing to change."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for BRANCH in main dev; do
+            if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+              echo "No $BRANCH branch - skipping."
+              continue
+            fi
+            git checkout -q -B "$BRANCH" "origin/$BRANCH"
+            for FILE in LICENSE README.md; do
+              [ -f "$FILE" ] && sed -i -E "s/Copyright \(c\) ${FIRST}(-[0-9]{4})?/Copyright (c) ${FIRST}-${YEAR}/" "$FILE"
+            done
+            if git diff --quiet; then
+              echo "$BRANCH already says ${FIRST}-${YEAR}."
+              continue
+            fi
+            git commit -q -am "Update the license year to ${FIRST}-${YEAR}"
+            git push origin "$BRANCH"
+            echo "Updated $BRANCH."
+          done
