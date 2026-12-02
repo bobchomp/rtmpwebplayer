@@ -676,3 +676,9 @@ actually the command you reach for.
 - **Caddy isn't getting a certificate**: your DNS A record must already
   point at the server before starting Caddy, and ports 80/443 must be
   reachable from the internet (not just your local network).
+
+## License
+
+Copyright (c) 2026 Ross Mackenzie. All rights reserved. See [LICENSE](LICENSE).
+The code may not be used, copied, modified or hosted without written
+permission.
