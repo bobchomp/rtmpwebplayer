@@ -389,7 +389,6 @@
   var allOutputsRow = document.getElementById('all-outputs-row');
   var allOutputsToggle = document.getElementById('all-outputs-toggle');
   var draggingOutput = null;
-  var detailOutputsEmpty = document.getElementById('detail-outputs-empty');
 
   var addOutputBtn = document.getElementById('add-output-btn');
   var addOutputModalBackdrop = document.getElementById('add-output-modal-backdrop');
@@ -1550,7 +1549,6 @@
     var outputs = channel.outputs || [];
     if (websiteOutputRow.parentNode) websiteOutputRow.parentNode.removeChild(websiteOutputRow);
     detailOutputsList.innerHTML = '';
-    detailOutputsEmpty.classList.toggle('hidden', outputs.length > 0);
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
     addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled);
     addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled);
