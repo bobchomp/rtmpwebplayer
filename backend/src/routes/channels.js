@@ -12,6 +12,7 @@ const liveOutputs = require('../liveOutputs');
 const streamHealth = require('../streamHealth');
 const { currentAccount, ownsChannel } = require('../accounts');
 const { embedHiddenFor } = require('../embedSecurity');
+const signedTokens = require('../signedTokens');
 const youtube = require('../youtube');
 const facebook = require('../facebook');
 
@@ -553,6 +554,9 @@ router.get('/:id/status', (req, res) => {
   // offline, so it shows the cover image rather than looking broken.
   const hidden = embedHiddenFor(req, channel, ownsChannel);
   const isOwner = ownsChannel(channel, currentAccount(req));
+  // Signed Tokens: whether this viewer may watch, and if not, why - so the
+  // player can say "watching on another device" or "access has ended".
+  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel) : null;
   res.json({
     id: channel.id,
     name: channel.name,
@@ -560,6 +564,8 @@ router.get('/:id/status', (req, res) => {
     // Owner only (the dashboard): the encoder is connected but the channel
     // isn't live yet - the LIVE_DELAY_MS wait in rtmpHooks.js.
     starting: isOwner ? !!channel.publishing && !channel.isLive : undefined,
+    access: tokenAccess ? (tokenAccess.ok ? 'ok' : tokenAccess.reason) : undefined,
+    siteUrl: tokenAccess ? signedTokens.getSettings(channel.owner).siteUrl : undefined,
     // Already public on the embed/watch pages; lets the Public Link page
     // show a title edited mid-stream without a reload.
     title: channel.title || '',

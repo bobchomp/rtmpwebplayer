@@ -24,6 +24,8 @@ const LOCKOUT_MS = 15 * 60 * 1000;
 const EXEMPT_PREFIXES = [
   '/api/rtmp/', '/healthz', '/style.css', '/fonts/', '/favicon.',
   '/embed/', '/watch/', '/live/', '/uploads/', '/vendor/', '/api/stats/track',
+  // Signed Tokens: the player's "Watch here instead" button.
+  '/api/play/',
 ];
 // The player's live/offline check (the viewer count route next to it stays
 // locked, and needs a login anyway).

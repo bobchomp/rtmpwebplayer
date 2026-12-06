@@ -47,7 +47,11 @@ function buildPlayerHtml(channel, options = {}) {
     .replace(/__PAGE_TITLE__/g, () => escapeHtml(displayTitle))
     .replace(/__META_DESCRIPTION__/g, () => escapeHtml(description))
     .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channel.title || ''))
-    .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description));
+    .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description))
+    // Signed Tokens: { token, sid } for this viewer, null otherwise.
+    .replace(/__ACCESS_JSON__/g, () => (options.access
+      ? JSON.stringify(options.access).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+      : 'null'));
 }
 
 module.exports = { buildPlayerHtml };

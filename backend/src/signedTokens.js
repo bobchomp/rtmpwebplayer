@@ -151,6 +151,68 @@ function verifyToken(token, channel) {
   return { ok: true, claims: { sub: sub.trim(), ch, iat, exp, match: match ? match.trim() : null } };
 }
 
+// ---- Sessions: newest device wins ----
+//
+// Each time the player opens with a valid token (or its "Watch here instead"
+// button is pressed), that device becomes the member's current session for
+// the channel, and any older one stops: its status checks and playlist
+// requests are refused as "other-device". Kept in memory only - after a
+// restart the first device to check in becomes the current one again.
+
+const sessions = new Map(); // `${owner}|${sub}|${channelId}` -> { sid, at }
+const SESSION_KEEP_MS = (MAX_TOKEN_LIFE_S + 60 * 60) * 1000;
+
+function sessionKey(channel, claims) {
+  return `${channel.owner}|${claims.sub}|${channel.id}`;
+}
+
+function startSession(channel, claims) {
+  const now = Date.now();
+  for (const [key, s] of sessions) {
+    if (now - s.at > SESSION_KEEP_MS) sessions.delete(key);
+  }
+  const sid = crypto.randomBytes(16).toString('base64url');
+  sessions.set(sessionKey(channel, claims), { sid, at: now });
+  return sid;
+}
+
+function isCurrentSession(channel, claims, sid) {
+  if (typeof sid !== 'string' || !sid) return false;
+  const key = sessionKey(channel, claims);
+  const current = sessions.get(key);
+  if (!current) {
+    sessions.set(key, { sid, at: Date.now() });
+    return true;
+  }
+  return current.sid === sid;
+}
+
+// Whether this request (the player's status check or its playlist) may
+// see the stream: a valid token in ?token= and the current session in
+// ?sid=. { ok, reason, claims } - reasons as verifyToken, plus other-device.
+function viewerAccess(req, channel) {
+  const check = verifyToken(req.query.token, channel);
+  if (!check.ok) return check;
+  if (!isCurrentSession(channel, check.claims, req.query.sid)) {
+    return { ok: false, reason: 'other-device', claims: check.claims };
+  }
+  return check;
+}
+
+// Video pieces carry this instead of a token, so Cloudflare can cache one
+// copy for every viewer. It changes with each broadcast, so pieces can't be
+// fetched without a playlist from the current one.
+function segmentCode(channel) {
+  const key = process.env.WEBHOOK_SECRET || process.env.SESSION_SECRET || '';
+  return crypto.createHmac('sha256', key).update(`segments|${channel.id}|${channel.lastLiveAt || ''}`).digest('base64url').slice(0, 22);
+}
+
+function segmentCodeMatches(channel, code) {
+  const expected = Buffer.from(segmentCode(channel));
+  const given = Buffer.from(typeof code === 'string' ? code : '');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+
 // ---- What a refused viewer is told ----
 
 function escapeHtml(text) {
@@ -202,6 +264,10 @@ module.exports = {
   regenerateSecret,
   liveTokensChannel,
   verifyToken,
+  startSession,
+  viewerAccess,
+  segmentCode,
+  segmentCodeMatches,
   refusal,
   refusalPage,
   frameAncestorsFor,

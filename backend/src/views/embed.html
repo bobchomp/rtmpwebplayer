@@ -13,6 +13,21 @@
   video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
   /* Shown under the play button when the stream keeps failing to load after
      play is pressed, so a problem is visible instead of a silent retry. */
+  /* Signed Tokens: shown over everything when this device may no longer
+     watch (another device took over, or the viewer's access ran out). */
+  #access-overlay {
+    position: absolute; inset: 0; z-index: 6; display: none;
+    flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    padding: 24px; box-sizing: border-box; text-align: center;
+    background: #0E0F11; color: #fff;
+    font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  #access-overlay p { margin: 0; max-width: 32em; font-size: 17px; font-weight: 600; }
+  #access-overlay button, #access-overlay a {
+    font: 600 15px/1 -apple-system, "Segoe UI", Roboto, sans-serif; padding: 11px 18px;
+    border-radius: 8px; border: none; background: #fff; color: #0E0F11; cursor: pointer; text-decoration: none;
+  }
+  #access-overlay [hidden] { display: none; }
   #trouble-label {
     position: absolute; top: calc(50% + 56px); left: 50%; transform: translateX(-50%);
     z-index: 3; color: #fff; pointer-events: none; text-align: center; max-width: 90%;
@@ -186,6 +201,11 @@
 <div id="wrap">
   <div id="live-badge">LIVE</div>
   <div id="offline-label">Offline</div>
+  <div id="access-overlay" role="alert">
+    <p id="access-message"></p>
+    <button type="button" id="access-watch-here" hidden>Watch here instead</button>
+    <a id="access-site-link" target="_top" rel="noopener" hidden>Back to the club site</a>
+  </div>
   <div id="trouble-label">Having trouble loading the stream, still trying…</div>
   <img id="thumb-overlay" alt="">
   <button id="play-button" aria-label="Play live stream"></button>
@@ -240,6 +260,15 @@
   var fullscreenBtn = document.getElementById('fullscreen-btn');
   var fullscreenIconPath = document.getElementById('fullscreen-icon-path');
   var manifestBaseUrl = '/live/' + channelId + '/index.m3u8';
+  // Signed Tokens: { token, sid } for this viewer, sent with the status
+  // check and the playlist (null for an ordinary player).
+  var access = __ACCESS_JSON__;
+
+  function withAccess(url) {
+    if (!access) return url;
+    return url + (url.indexOf('?') === -1 ? '?' : '&') +
+      'token=' + encodeURIComponent(access.token) + '&sid=' + encodeURIComponent(access.sid);
+  }
   // A fresh query string on every single attempt (not just every retry -
   // every call) so a CDN or browser can never possibly have a cached
   // response, positive or negative, for this exact URL from a previous
@@ -248,7 +277,7 @@
   // startup race (before nginx has written the first segment) could keep
   // serving that same stale 404 well after the stream is genuinely live.
   function freshManifestUrl() {
-    return manifestBaseUrl + '?_=' + Date.now();
+    return withAccess(manifestBaseUrl + '?_=' + Date.now());
   }
 
   var pageTitle = __TITLE_JSON__;
@@ -421,6 +450,7 @@
   // reports the channel as live. Playback itself only ever starts from a
   // real click (playRequested), never automatically.
   function attemptLoad() {
+    if (accessBlocked) return;
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
@@ -435,6 +465,9 @@
       });
       hls.on(Hls.Events.ERROR, function (event, data) {
         if (!data || !data.fatal) return;
+        // Signed Tokens: the playlist refused - find out why straight away
+        // (another device, or access ended) rather than at the next poll.
+        if (access && data.response && data.response.code === 403) poll();
         // eslint-disable-next-line no-console
         console.warn('[embed] fatal hls.js error', data.type, data.details, data);
 
@@ -568,6 +601,68 @@
       heartbeatTimer = null;
     }
   }
+
+  // ---- Signed Tokens: newest device wins ----
+
+  var accessBlocked = false;
+  var resumeAfterTakeover = false;
+  var accessOverlay = document.getElementById('access-overlay');
+  var accessMessage = document.getElementById('access-message');
+  var accessWatchHere = document.getElementById('access-watch-here');
+  var accessSiteLink = document.getElementById('access-site-link');
+
+  // Stops playback for good on this device and says why.
+  function showAccessStopped(reason, siteUrl) {
+    accessBlocked = true;
+    playRequested = false;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (hls) {
+      hls.destroy();
+      hls = null;
+    }
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    stopHeartbeat();
+    clearLoadTrouble();
+    currentlyLive = false;
+
+    var otherDevice = reason === 'other-device';
+    accessMessage.textContent = otherDevice
+      ? 'This match is now playing on another device signed in to your account, so it has stopped here. Your account can watch on one device at a time.'
+      : 'Your access to this stream has ended. Go back to the club site to watch again.';
+    accessWatchHere.hidden = !otherDevice;
+    accessSiteLink.hidden = otherDevice || !siteUrl;
+    if (siteUrl) accessSiteLink.href = siteUrl;
+    accessOverlay.style.display = 'flex';
+  }
+
+  accessWatchHere.addEventListener('click', function () {
+    accessWatchHere.disabled = true;
+    fetch('/api/play/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: channelId, token: access.token }),
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        accessWatchHere.disabled = false;
+        if (!data || !data.sid) {
+          showAccessStopped('expired', accessSiteLink.getAttribute('href'));
+          return;
+        }
+        access.sid = data.sid;
+        accessBlocked = false;
+        accessOverlay.style.display = 'none';
+        resumeAfterTakeover = true;
+        lastSeenLiveAt = null;
+        poll();
+      })
+      .catch(function () { accessWatchHere.disabled = false; });
+  });
 
   playButton.addEventListener('click', startPlayback);
   // Hide the button/thumbnail on "playing" (fires once real frames are
@@ -744,10 +839,15 @@
   }
 
   function poll() {
-    fetch('/api/channels/' + channelId + '/status', { cache: 'no-store' })
+    if (accessBlocked) return;
+    fetch(withAccess('/api/channels/' + channelId + '/status'), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
-        if (!data) return;
+        if (!data || accessBlocked) return;
+        if (access && data.access && data.access !== 'ok') {
+          showAccessStopped(data.access, data.siteUrl);
+          return;
+        }
         if (isWatchPage) renderWatchInfo(data);
         lastCoverUrl = data.coverUrl;
         lastLiveThumbnailUrl = data.liveThumbnailUrl;
@@ -760,9 +860,11 @@
         if (data.isLive && (!currentlyLive || isNewSession)) {
           lastSeenLiveAt = data.lastLiveAt;
           prepareLive();
+          if (resumeAfterTakeover) startPlayback();
         } else if (!data.isLive) {
           showOffline();
         }
+        resumeAfterTakeover = false;
       })
       .catch(function () {});
   }

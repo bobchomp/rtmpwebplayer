@@ -27,7 +27,9 @@ router.get('/:channelId', (req, res) => {
     if (!check.ok) {
       return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
     }
-    return res.type('html').send(buildPlayerHtml(channel));
+    // This device becomes the member's current one (newest device wins).
+    const sid = signedTokens.startSession(channel, check.claims);
+    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid } }));
   }
 
   // This page is meant to live inside an iframe on an approved site, not to
