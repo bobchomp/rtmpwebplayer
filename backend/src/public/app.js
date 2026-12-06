@@ -22,6 +22,7 @@
   var config = { publicHost: window.location.hostname, rtmpHost: window.location.hostname, rtmpPort: 1935 };
   var listRefreshTimer = null;
   var detailPollTimer = null;
+  var detailQuickTimer = null;
   var currentChannelId = null;
   var currentChannelMetadata = { title: '', description: '' };
   var detailListenersWired = false;
@@ -86,6 +87,7 @@
   function route() {
     if (listRefreshTimer) { clearInterval(listRefreshTimer); listRefreshTimer = null; }
     if (detailPollTimer) { clearInterval(detailPollTimer); detailPollTimer = null; }
+    if (detailQuickTimer) { clearInterval(detailQuickTimer); detailQuickTimer = null; }
 
     var r = parseRoute();
     listView.classList.add('hidden');
@@ -101,6 +103,7 @@
       headerChannelActions.classList.remove('hidden');
       loadChannelDetail(r.channelId);
       detailPollTimer = setInterval(pollLiveStatus, 5000);
+      detailQuickTimer = setInterval(quickStatusCheck, 1500);
     } else if (r.view === 'stats') {
       document.title = 'Stats - RTMP Web Player';
       statsView.classList.remove('hidden');
@@ -364,6 +367,9 @@
   // get their pills straight back. Null while the channel is offline.
   var lastViewerCounts = null;
   var detailOfflineInfo = document.getElementById('detail-offline-info');
+  var detailStartingInfo = document.getElementById('detail-starting-info');
+  var previewShowsLive = null;
+  var previewShowsStarting = null;
   var detailPreviewIframe = document.getElementById('detail-preview-iframe');
   var detailRtmpUrl = document.getElementById('detail-rtmp-url');
   var detailStreamKey = document.getElementById('detail-stream-key');
@@ -561,12 +567,20 @@
       .catch(function (err) { alert(err.message); });
   }
 
-  function updatePreviewState(isLive, channelId) {
+  // starting: the encoder is connected, but the channel isn't live yet (the
+  // server waits a few seconds first) - shows a spinner instead of the
+  // connection details.
+  function updatePreviewState(isLive, channelId, starting) {
+    starting = !!starting && !isLive;
+    previewShowsLive = !!isLive;
+    previewShowsStarting = starting;
     // No separate "live" badge here - the preview iframe (embed.html) shows
     // its own live/behind-live status internally, so a duplicate at the
     // dashboard level would just visually collide with it.
     detailOfflineBadge.classList.toggle('hidden', isLive);
-    detailOfflineInfo.classList.toggle('hidden', isLive);
+    detailOfflineBadge.textContent = starting ? 'STARTING' : 'OFFLINE';
+    detailOfflineInfo.classList.toggle('hidden', isLive || starting);
+    detailStartingInfo.classList.toggle('hidden', !starting);
     detailPreviewIframe.classList.toggle('hidden', !isLive);
 
     if (isLive) {
@@ -650,10 +664,27 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (!data) return;
-        updatePreviewState(data.isLive, currentChannelId);
+        updatePreviewState(data.isLive, currentChannelId, data.starting);
         pollBottomPanels(data.isLive);
         refreshPlatformOutputs();
         if (data.isLive) pollViewerCount();
+      })
+      .catch(function () {});
+  }
+
+  // Between the regular polls: while not live, checks every 1.5s whether the
+  // encoder has just connected (or the channel has just gone live), so the
+  // "Stream starting" spinner appears straight away. Hands over to the full
+  // poll the moment anything changes.
+  function quickStatusCheck() {
+    if (!currentChannelId || previewShowsLive) return;
+    fetch('/api/channels/' + currentChannelId + '/status', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !currentChannelId) return;
+        if (!!data.isLive !== previewShowsLive || (!!data.starting && !data.isLive) !== previewShowsStarting) {
+          pollLiveStatus();
+        }
       })
       .catch(function () {});
   }
@@ -1537,7 +1568,7 @@
       'style="width:100%;aspect-ratio:16/9;border:0;" ' +
       'allow="autoplay *; fullscreen *" allowfullscreen loading="lazy"></iframe>';
 
-    updatePreviewState(channel.isLive, channel.id);
+    updatePreviewState(channel.isLive, channel.id, channel.publishing);
 
     currentChannelMetadata = { title: channel.title || '', description: channel.description || '' };
 

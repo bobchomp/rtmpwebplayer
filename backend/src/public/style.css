@@ -327,6 +327,19 @@ button.danger:hover { background: var(--ember-tint); }
 #detail-offline-badge { background: rgba(255, 255, 255, .16); color: #fff; }
 
 #detail-offline-info { width: 100%; max-width: 520px; padding: 24px; }
+/* Encoder connected, waiting out the delay before going live. */
+#detail-starting-info { padding: 24px; text-align: center; }
+#detail-starting-info h3 { color: #fff; font-size: 17px; margin: 0 0 6px; }
+#detail-starting-info .hint { color: #9DA1A6; margin: 0; }
+.starting-spinner {
+  width: 44px; height: 44px; margin: 0 auto 16px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .18); border-top-color: #fff;
+  animation: starting-spin .9s linear infinite;
+}
+@keyframes starting-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .starting-spinner { animation-duration: 2.4s; }
+}
 #detail-offline-info h3 { color: #fff; font-size: 17px; text-align: center; margin: 0 0 6px; }
 #detail-offline-info .hint { text-align: center; color: #9DA1A6; margin: 0 0 18px; }
 #detail-offline-info label { color: #C7CBCF; }
