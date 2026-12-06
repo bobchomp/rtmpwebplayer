@@ -14,6 +14,12 @@ const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
 router.get('/:channelId/:file', async (req, res) => {
   const { channelId, file } = req.params;
 
+  // Never store anything from here by default - in particular the errors
+  // ("not found" while a stream is starting up or offline), which a CDN
+  // cache rule could otherwise keep and hand out for hours. Only finished
+  // video segments are marked cacheable, further down.
+  res.set('Cache-Control', 'no-store');
+
   // nginx-rtmp only ever writes index.m3u8 and numbered .ts segments here.
   if (!/^[A-Za-z0-9_-]+\.(m3u8|ts)$/.test(file)) return res.status(400).send('Bad request');
 

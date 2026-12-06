@@ -11,6 +11,15 @@
   html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
   #wrap { position: relative; width: 100vw; height: 100vh; background: #000; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  /* Shown under the play button when the stream keeps failing to load after
+     play is pressed, so a problem is visible instead of a silent retry. */
+  #trouble-label {
+    position: absolute; top: calc(50% + 56px); left: 50%; transform: translateX(-50%);
+    z-index: 3; color: #fff; pointer-events: none; text-align: center; max-width: 90%;
+    font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 20px;
+    display: none;
+  }
   #offline-label {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     z-index: 1; color: #ccc; pointer-events: none;
@@ -165,6 +174,7 @@
 <div id="wrap">
   <div id="live-badge">LIVE</div>
   <div id="offline-label">Offline</div>
+  <div id="trouble-label">Having trouble loading the stream, still trying…</div>
   <img id="thumb-overlay" alt="">
   <button id="play-button" aria-label="Play live stream"></button>
   <video id="video" playsinline></video>
@@ -256,6 +266,22 @@
   var playRequested = false;
   var retryTimer = null;
   var RETRY_DELAY_MS = 2000;
+  // The first few tries often fail for a few seconds at the start of a
+  // stream (its first video piece doesn't exist yet), so only say something
+  // once it's been failing for a while.
+  var TROUBLE_AFTER_FAILURES = 4;
+  var loadFailures = 0;
+  var troubleLabel = document.getElementById('trouble-label');
+
+  function noteLoadFailure() {
+    loadFailures++;
+    if (playRequested && loadFailures >= TROUBLE_AFTER_FAILURES) troubleLabel.style.display = 'block';
+  }
+
+  function clearLoadTrouble() {
+    loadFailures = 0;
+    troubleLabel.style.display = 'none';
+  }
 
   var lastCoverUrl = null;
   var lastLiveThumbnailUrl = null;
@@ -328,6 +354,7 @@
   controlsBar.addEventListener('mouseleave', scheduleControlsIdle);
 
   function showOffline() {
+    clearLoadTrouble();
     currentlyLive = false;
     playRequested = false;
     fullscreenWhenReady = false;
@@ -418,6 +445,7 @@
           hls = null;
         }
         if (currentlyLive) {
+          noteLoadFailure();
           retryTimer = setTimeout(attemptLoad, RETRY_DELAY_MS);
         }
       });
@@ -455,6 +483,7 @@
     video.removeAttribute('src');
     video.load();
 
+    clearLoadTrouble();
     liveBadge.style.display = 'block';
     offlineLabel.style.display = 'none';
     playButton.style.display = 'flex';
@@ -530,6 +559,7 @@
   // called, even with no data buffered yet) - otherwise clicking early
   // during a retry would swap the thumbnail for a black video briefly.
   video.addEventListener('playing', function () {
+    clearLoadTrouble();
     playButton.style.display = 'none';
     thumbOverlay.style.display = 'none';
     controlsBar.style.display = 'flex';
@@ -564,6 +594,7 @@
   // the same way the hls.js path does.
   video.addEventListener('error', function () {
     if (currentlyLive && !hls) {
+      noteLoadFailure();
       retryTimer = setTimeout(attemptLoad, RETRY_DELAY_MS);
     }
   });
