@@ -300,8 +300,8 @@
         <tbody>
           <tr><td><code>sub</code></td><td>The club's ID for the member, such as a member number (never a name or email). Shown as Viewer ID in Stats.</td></tr>
           <tr><td><code>ch</code></td><td>The channel ID from the list above.</td></tr>
-          <tr><td><code>iat</code></td><td>When the token was made, in Unix seconds. Libraries add it for you.</td></tr>
-          <tr><td><code>exp</code></td><td>When it stops working, in Unix seconds. At most 12 hours after <code>iat</code>.</td></tr>
+          <tr><td><code>iat</code></td><td>Optional: when the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
+          <tr><td><code>exp</code></td><td>When it stops working, in Unix seconds. At most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</td></tr>
           <tr><td><code>match</code></td><td>Optional: the match name, shown as Match in Stats.</td></tr>
         </tbody>
       </table>

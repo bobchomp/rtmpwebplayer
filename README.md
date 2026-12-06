@@ -550,9 +550,10 @@ How it works:
 - The club site's server checks a member has paid, then signs a short
   **token** (a JWT, HS256) with a secret shared with this app, and puts it in
   the player link: `https://<this site>/embed/<channel id>?token=<token>`.
-- The token holds `sub` (the club's member ID), `ch` (the channel ID), `iat`
-  and `exp` (Unix seconds, at most 12 hours apart), and optionally `match` (a
-  name for the Stats page). The club site never calls this app.
+- The token holds `sub` (the club's member ID), `ch` (the channel ID) and
+  `exp` (Unix seconds), and optionally `iat` (Unix seconds; `exp` may be at
+  most 12 hours after it, or after now without it) and `match` (a name for
+  the Stats page). The club site never calls this app.
 - The player only opens with a valid token, inside the club site's domains.
   Its status checks and playlist need the token too; video pieces carry a
   per-broadcast code instead, so Cloudflare can still cache them.

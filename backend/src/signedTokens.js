@@ -6,8 +6,9 @@
 //
 //   https://<this site>/embed/<channel id>?token=<token>
 //
-// Token fields: sub (the club's viewer ID), ch (the channel ID), iat and exp
-// (Unix seconds), and optionally match (a name for the Stats page).
+// Token fields: sub (the club's viewer ID), ch (the channel ID), exp (Unix
+// seconds), and optionally iat (Unix seconds) and match (a name for the
+// Stats page).
 //
 //   db.tokenSettings[account] = { secret, secretCreatedAt, domains: [], siteUrl, refusalMessage }
 //
@@ -155,15 +156,18 @@ function verifyToken(token, channel) {
   if (!claims || typeof claims !== 'object') return { ok: false, reason: 'invalid' };
   const { sub, ch, iat, exp, match } = claims;
   if (typeof sub !== 'string' || !sub.trim() || sub.length > 100) return { ok: false, reason: 'invalid' };
-  if (!Number.isFinite(iat) || !Number.isFinite(exp)) return { ok: false, reason: 'invalid' };
+  // iat is optional: some libraries only add it when asked. Without it, the
+  // 12-hour limit counts from now instead.
+  if (!Number.isFinite(exp) || (iat !== undefined && !Number.isFinite(iat))) return { ok: false, reason: 'invalid' };
   if (match !== undefined && (typeof match !== 'string' || match.length > 200)) return { ok: false, reason: 'invalid' };
   if (ch !== channel.id) return { ok: false, reason: 'wrong-channel' };
 
   const now = Date.now() / 1000;
-  if (exp - iat > MAX_TOKEN_LIFE_S || iat > now + CLOCK_LEEWAY_S) return { ok: false, reason: 'too-long' };
+  const from = iat === undefined ? now : iat;
+  if (exp - from > MAX_TOKEN_LIFE_S + (iat === undefined ? CLOCK_LEEWAY_S : 0) || from > now + CLOCK_LEEWAY_S) return { ok: false, reason: 'too-long' };
   if (exp <= now - CLOCK_LEEWAY_S) return { ok: false, reason: 'expired' };
 
-  return { ok: true, claims: { sub: sub.trim(), ch, iat, exp, match: match ? match.trim() : null } };
+  return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null } };
 }
 
 // ---- Sessions: newest device wins ----
