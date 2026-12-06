@@ -263,6 +263,8 @@
       statsEmpty.classList.toggle('hidden', data.plays.length > 0);
       statsSelectedIds = {};
       statsCurrentPlayIds = data.plays.map(function (p) { return p.id; });
+      // Viewer ID and Match only when there are Signed Tokens rows.
+      statsTableBody.closest('table').classList.toggle('show-viewer-cols', data.plays.some(function (p) { return p.viewerId; }));
       data.plays.forEach(function (p) {
         var row = statsRowTemplate.content.firstElementChild.cloneNode(true);
         var checkbox = row.querySelector('.stats-row-checkbox');
@@ -279,6 +281,8 @@
         row.querySelector('.stats-col-title').textContent = p.title;
         row.querySelector('.stats-col-description').textContent = p.description || '';
         row.querySelector('.stats-col-platform').textContent = p.platformLabel || '';
+        row.querySelector('.stats-col-viewer').textContent = p.viewerId || '';
+        row.querySelector('.stats-col-match').textContent = p.matchTitle || '';
         row.querySelector('.stats-col-views').textContent = p.views != null ? p.views : '';
         row.querySelector('.stats-col-peak').textContent = p.peakLiveViewers != null ? p.peakLiveViewers : '';
         row.querySelector('.stats-col-avg').textContent = p.avgLiveViewers != null ? p.avgLiveViewers : '';
@@ -2023,6 +2027,10 @@
   var tokensSecretBackdrop = document.getElementById('tokens-secret-modal-backdrop');
   var tokensSecretValue = document.getElementById('tokens-secret-value');
   var tokensHasSecret = false;
+  document.getElementById('tokens-iframe-sample').textContent =
+    '<iframe\n  src="' + embedOrigin() + '/embed/' + 'CHANNEL_ID?token=TOKEN"\n' +
+    '  style="width:100%;aspect-ratio:16/9;border:0;"\n' +
+    '  allow="autoplay *; fullscreen *" allowfullscreen></iframe>';
   wireCopyButtons(tokensView);
   wireCopyButtons(tokensSecretBackdrop);
 

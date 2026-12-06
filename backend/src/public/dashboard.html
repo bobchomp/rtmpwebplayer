@@ -282,6 +282,55 @@
         </div>
       </div>
     </section>
+
+    <section class="panel tokens-panel tokens-docs">
+      <h3>Instructions for the club site</h3>
+      <h4>Getting started</h4>
+      <ol>
+        <li>On the channel's page, switch <b>Your website</b> to <b>Signed Tokens</b>.</li>
+        <li>Under <b>Club site</b> above, add the club site's domains and its link, and check the message.</li>
+        <li>Create a signing secret and put it in the club site's server settings, for example as <code>RWP_TOKEN_SECRET</code>.</li>
+        <li>On each match page, check the member has paid, make a token and show the player with it.</li>
+      </ol>
+
+      <h4>Making a token</h4>
+      <p>A token is a standard JWT signed with HS256 using the secret, made on the club site's server each time a member opens the match page. Most languages have a library for it. It holds:</p>
+      <table class="tokens-fields">
+        <thead><tr><th>Field</th><th>What it is</th></tr></thead>
+        <tbody>
+          <tr><td><code>sub</code></td><td>The club's ID for the member, such as a member number (never a name or email). Shown as Viewer ID in Stats.</td></tr>
+          <tr><td><code>ch</code></td><td>The channel ID from the list above.</td></tr>
+          <tr><td><code>iat</code></td><td>When the token was made, in Unix seconds. Libraries add it for you.</td></tr>
+          <tr><td><code>exp</code></td><td>When it stops working, in Unix seconds. At most 12 hours after <code>iat</code>.</td></tr>
+          <tr><td><code>match</code></td><td>Optional: the match name, shown as Match in Stats.</td></tr>
+        </tbody>
+      </table>
+      <p>Set <code>exp</code> from the kick-off time, not from now, so it can't run out during the match: kick-off plus 4 hours covers a late start and extra time. Tokens can't last more than 12 hours, so cap it at 12 hours from now, as below. A page opened more than 8 hours before kick-off then gets a shorter token, and the member reloads the page nearer the time to get a fresh one.</p>
+      <pre><code>// Node, with the jsonwebtoken package
+import jwt from 'jsonwebtoken';
+
+const now = Math.floor(Date.now() / 1000);
+const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
+const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
+const token = jwt.sign(
+  { sub: member.id, ch: CHANNEL_ID, match: match.title, iat: now, exp },
+  process.env.RWP_TOKEN_SECRET,
+  { algorithm: 'HS256' }
+);</code></pre>
+
+      <h4>Showing the player</h4>
+      <p>Put the token in the player link, in an iframe on the match page:</p>
+      <pre><code id="tokens-iframe-sample"></code></pre>
+      <p>Make a new token each time the page loads, and don't cache or share it. The player only appears on the domains listed under <b>Club site</b>, over https.</p>
+
+      <h4>What viewers see</h4>
+      <ul>
+        <li>Before the stream starts, the offline thumbnail. The player goes live by itself.</li>
+        <li>Without a valid token, or on another site: the message above, with a link to the club site.</li>
+        <li>After <code>exp</code>: "Your access to this stream has ended", with a link back to the club site.</li>
+        <li>One device at a time: opening the match on another device stops it on the first, which explains why and offers <b>Watch here instead</b>.</li>
+      </ul>
+    </section>
   </div>
 
   <div id="stats-view" class="hidden">
@@ -326,6 +375,8 @@
               <th>Title</th>
               <th>Description</th>
               <th>Platform</th>
+              <th class="stats-col-viewer-cols">Viewer ID</th>
+              <th class="stats-col-viewer-cols">Match</th>
               <th>Views</th>
               <th>Peak Live</th>
               <th>Avg Live</th>
@@ -529,6 +580,8 @@
     <td class="stats-col-title"></td>
     <td class="stats-col-description"></td>
     <td class="stats-col-platform"></td>
+    <td class="stats-col-viewer-cols stats-col-viewer"></td>
+    <td class="stats-col-viewer-cols stats-col-match"></td>
     <td class="stats-col-views"></td>
     <td class="stats-col-peak"></td>
     <td class="stats-col-avg"></td>

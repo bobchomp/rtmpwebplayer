@@ -4,6 +4,7 @@ const PDFDocument = require('pdfkit-table');
 const { readDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const plays = require('../plays');
+const signedTokens = require('../signedTokens');
 const { currentAccount, ownsChannel } = require('../accounts');
 const statsTemplateExport = require('../statsTemplateExport');
 const platformStats = require('../platformStats');
@@ -29,6 +30,28 @@ const EXPORT_COLUMNS = [
   { header: 'City', key: 'city' },
   { header: 'First Play', key: 'firstPlayAt' },
 ];
+
+// Signed Tokens rows also say which viewer and match. Only added when the
+// export has such rows, so other channels' exports are unchanged.
+const VIEWER_COLUMNS = [
+  { header: 'Viewer ID', key: 'viewerId' },
+  { header: 'Match', key: 'matchTitle' },
+];
+
+function exportColumnsFor(rows) {
+  if (!rows.some((r) => r.viewerId)) return EXPORT_COLUMNS;
+  const at = EXPORT_COLUMNS.findIndex((c) => c.key === 'platformLabel') + 1;
+  return EXPORT_COLUMNS.slice(0, at).concat(VIEWER_COLUMNS, EXPORT_COLUMNS.slice(at));
+}
+
+// Signed Tokens: the match a play belongs to - the token's match name, or
+// the broadcast it's part of when the club site didn't give one.
+function viewerFromToken(claims, channel) {
+  if (claims.match) return { viewerId: claims.sub, matchKey: `match:${claims.match}`, matchTitle: claims.match };
+  const started = channel.lastLiveAt ? new Date(channel.lastLiveAt) : new Date();
+  const when = started.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  return { viewerId: claims.sub, matchKey: `stream:${channel.lastLiveAt || ''}`, matchTitle: `Stream on ${when}` };
+}
 
 const PLATFORM_LABELS = { website: 'Website', youtube: 'YouTube', facebook: 'Facebook' };
 
@@ -93,11 +116,21 @@ router.post('/track', (req, res) => {
   const isAdmin = !!(req.session && req.session.isAdmin);
   const channelId = req.body && req.body.channelId;
   if (!isAdmin && typeof channelId === 'string' && channelId) {
+    // Signed Tokens: only a viewer with a valid token and the current
+    // session counts, and the row records who and which match.
+    const channel = readDb().channels[channelId];
+    let viewer = null;
+    if (signedTokens.isTokensMode(channel)) {
+      const access = signedTokens.viewerAccess(req, channel);
+      if (!access.ok) return res.status(204).end();
+      viewer = viewerFromToken(access.claims, channel);
+    }
     plays.recordPlay({
       channelId,
       ip: clientIp(req),
       userAgent: req.headers['user-agent'] || '',
       source: req.body.source === 'public-link' ? 'public-link' : 'website',
+      viewer,
     });
   }
   res.status(204).end();
@@ -154,9 +187,10 @@ router.post('/platforms/refresh', requireAuth, async (req, res) => {
 router.get('/export.csv', requireAuth, (req, res) => {
   const rows = exportRows(req);
 
-  const lines = [EXPORT_COLUMNS.map((c) => csvField(c.header)).join(',')];
+  const columns = exportColumnsFor(rows);
+  const lines = [columns.map((c) => csvField(c.header)).join(',')];
   rows.forEach((p) => {
-    lines.push(EXPORT_COLUMNS.map((c) => csvField(p[c.key])).join(','));
+    lines.push(columns.map((c) => csvField(p[c.key])).join(','));
   });
 
   res.setHeader('Content-Type', 'text/csv');
@@ -175,7 +209,8 @@ router.get('/export.xlsx', requireAuth, async (req, res) => {
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Stats');
-  sheet.columns = EXPORT_COLUMNS.map((c) => ({
+  const columns = exportColumnsFor(rows);
+  sheet.columns = columns.map((c) => ({
     header: c.header,
     key: c.key,
     width: Math.max(c.header.length + 2, 16),
@@ -185,7 +220,7 @@ router.get('/export.xlsx', requireAuth, async (req, res) => {
 
   rows.forEach((p) => {
     const row = {};
-    EXPORT_COLUMNS.forEach((c) => {
+    columns.forEach((c) => {
       row[c.key] = EXCEL_DATE_KEYS.has(c.key) && p[c.key] ? new Date(p[c.key]) : p[c.key];
     });
     sheet.addRow(row);
@@ -242,14 +277,18 @@ router.get('/export.pdf', requireAuth, async (req, res) => {
   doc.fillColor('#000');
   doc.moveDown(1);
 
+  const pdfColumns = exportColumnsFor(rows);
   await doc.table(
     {
-      headers: EXPORT_COLUMNS.map((c) => c.header),
-      rows: rows.map((p) => EXPORT_COLUMNS.map((c) => (p[c.key] === null || p[c.key] === undefined ? '' : String(p[c.key])))),
+      headers: pdfColumns.map((c) => c.header),
+      rows: rows.map((p) => pdfColumns.map((c) => (p[c.key] === null || p[c.key] === undefined ? '' : String(p[c.key])))),
     },
     {
       // Must add up to no more than the landscape page's 782pt between margins.
-      columnsSize: [62, 55, 70, 85, 45, 32, 38, 40, 40, 62, 52, 50, 50, 62],
+      // The second set has room for Viewer ID and Match (after Platform).
+      columnsSize: pdfColumns.length === EXPORT_COLUMNS.length
+        ? [62, 55, 70, 85, 45, 32, 38, 40, 40, 62, 52, 50, 50, 62]
+        : [58, 55, 60, 60, 45, 50, 60, 32, 38, 40, 40, 56, 50, 40, 40, 58],
       prepareHeader: () => doc.fontSize(8).font('Helvetica-Bold'),
       prepareRow: () => doc.fontSize(8).font('Helvetica'),
     }

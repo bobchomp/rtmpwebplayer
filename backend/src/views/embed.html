@@ -581,7 +581,8 @@
   var heartbeatTimer = null;
 
   function sendTrackPing() {
-    fetch('/api/stats/track', {
+    // Signed Tokens: the token says which viewer and match this is.
+    fetch(withAccess('/api/stats/track'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channelId: channelId, source: isWatchPage ? 'public-link' : 'website' }),

@@ -539,6 +539,40 @@ Before the direct YouTube/Facebook outputs, YouTube and Facebook view
 counts were imported from Restream. That import has been removed; rows it
 already brought in stay in the stats like any other.
 
+## Signed Tokens (members-only streams)
+
+For a stream only paying members should see, such as a club's TV service,
+switch a channel's **Your website** output from **HTML** to **Signed Tokens**.
+The player then only plays for people the club's own website lets in.
+
+How it works:
+
+- The club site's server checks a member has paid, then signs a short
+  **token** (a JWT, HS256) with a secret shared with this app, and puts it in
+  the player link: `https://<this site>/embed/<channel id>?token=<token>`.
+- The token holds `sub` (the club's member ID), `ch` (the channel ID), `iat`
+  and `exp` (Unix seconds, at most 12 hours apart), and optionally `match` (a
+  name for the Stats page). The club site never calls this app.
+- The player only opens with a valid token, inside the club site's domains.
+  Its status checks and playlist need the token too; video pieces carry a
+  per-broadcast code instead, so Cloudflare can still cache them.
+- **One device at a time:** opening the stream on a new device stops it on the
+  old one, which explains why and offers **Watch here instead**. Sessions are
+  kept in memory, so after a restart the first device to check in carries on.
+- A refused viewer sees the club's message and a link to the club site. The
+  Public Link is hidden and refused for these channels. The owner's dashboard
+  preview needs no token.
+
+Set up on the **Signed Tokens** page (in the header once a channel uses the
+mode): copy each channel's ID, create the signing secret (shown once), and add
+the club site's domains, link and message. The page also has instructions and
+a code sample for the club's developer. The secret can't be replaced or
+deleted while one of these channels is live or starting.
+
+On the **Stats** page these viewers show one row per member per match, with
+**Viewer ID** and **Match** columns (in the exports too). Without a `match`
+in the token, rows are grouped by broadcast instead.
+
 ## Dev/staging deployment
 
 The dev site at `dev.stream.rossmackenzie.co.uk` is a **completely separate
