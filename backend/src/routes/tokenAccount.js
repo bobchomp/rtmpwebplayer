@@ -45,4 +45,11 @@ router.post('/secret', (req, res) => {
   res.status(201).json({ secret: result.secret });
 });
 
+// Deletes the secret: every token stops working until a new one is made.
+router.delete('/secret', (req, res) => {
+  const result = signedTokens.deleteSecret(currentAccount(req));
+  if (result.error) return res.status(409).json({ error: result.error });
+  res.status(204).end();
+});
+
 module.exports = router;

@@ -2015,6 +2015,7 @@
   var tokensSecretStatus = document.getElementById('tokens-secret-status');
   var tokensSecretBtn = document.getElementById('tokens-secret-btn');
   var tokensSecretLive = document.getElementById('tokens-secret-live');
+  var tokensSecretDeleteBtn = document.getElementById('tokens-secret-delete-btn');
   var tokensDomainsInput = document.getElementById('tokens-domains-input');
   var tokensSiteUrlInput = document.getElementById('tokens-site-url-input');
   var tokensRefusalInput = document.getElementById('tokens-refusal-input');
@@ -2067,11 +2068,13 @@
         ? 'Made on ' + formatWhen(s.secretCreatedAt) + '.'
         : 'No secret yet. Make one, then give it to the club site\'s developer.';
       tokensSecretBtn.textContent = s.hasSecret ? 'Make a new secret' : 'Create secret';
-      tokensSecretBtn.className = s.hasSecret ? 'secondary danger' : '';
+      tokensSecretBtn.className = s.hasSecret ? 'secondary' : '';
       tokensSecretBtn.disabled = !!data.liveChannel;
+      tokensSecretDeleteBtn.classList.toggle('hidden', !s.hasSecret);
+      tokensSecretDeleteBtn.disabled = !!data.liveChannel;
       tokensSecretLive.classList.toggle('hidden', !data.liveChannel);
       tokensSecretLive.textContent = data.liveChannel
-        ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be changed until it has finished.'
+        ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be changed or deleted until it has finished.'
         : '';
 
       tokensDomainsInput.value = s.domains.join(', ');
@@ -2088,6 +2091,13 @@
         tokensSecretBackdrop.classList.remove('hidden');
         return loadTokensPage();
       })
+      .catch(function (err) { alert(err.message); loadTokensPage(); });
+  });
+
+  tokensSecretDeleteBtn.addEventListener('click', function () {
+    if (!confirm('Delete the secret? Every link the club site gives out stops working, and nobody can watch your Signed Tokens channels until you make a new secret and the club site starts using it.')) return;
+    api('/api/account/signed-tokens/secret', { method: 'DELETE' })
+      .then(loadTokensPage)
       .catch(function (err) { alert(err.message); loadTokensPage(); });
   });
 

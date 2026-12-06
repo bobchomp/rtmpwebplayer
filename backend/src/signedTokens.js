@@ -101,6 +101,21 @@ function regenerateSecret(account) {
   return { secret };
 }
 
+// Removes the secret, so no token works until a new one is made. Same rule
+// as making one: not while a Signed Tokens channel is live or starting.
+// Returns {} or { error }.
+function deleteSecret(account) {
+  const db = readDb();
+  const live = liveTokensChannel(db, account);
+  if (live) return { error: `${live.name} is ${live.isLive ? 'live' : 'starting'}. You can delete the secret once it has finished.` };
+  const current = rawSettings(db, account);
+  if (!current.secret) return {};
+  const { secret, secretCreatedAt, ...rest } = current;
+  db.tokenSettings[account] = rest;
+  writeDb(db);
+  return {};
+}
+
 // ---- Checking a token ----
 
 function decodePart(part) {
@@ -262,6 +277,7 @@ module.exports = {
   getSettings,
   saveSettings,
   regenerateSecret,
+  deleteSecret,
   liveTokensChannel,
   verifyToken,
   startSession,
