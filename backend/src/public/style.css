@@ -628,3 +628,5 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
   pointer-events: none;
 }
 .secured-badge img { height: 30px; width: auto; display: block; }
+/* A hint that belongs to the field just above it, in a popup. */
+.modal-box .field-note { margin-top: -10px; }
