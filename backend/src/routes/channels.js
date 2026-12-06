@@ -544,10 +544,14 @@ router.get('/:id/status', (req, res) => {
   // "Your Website" switched off: the embed player is told the channel is
   // offline, so it shows the cover image rather than looking broken.
   const hidden = embedHiddenFor(req, channel, ownsChannel);
+  const isOwner = ownsChannel(channel, currentAccount(req));
   res.json({
     id: channel.id,
     name: channel.name,
     isLive: hidden ? false : channel.isLive,
+    // Owner only (the dashboard): the encoder is connected but the channel
+    // isn't live yet - the LIVE_DELAY_MS wait in rtmpHooks.js.
+    starting: isOwner ? !!channel.publishing && !channel.isLive : undefined,
     // Already public on the embed/watch pages; lets the Public Link page
     // show a title edited mid-stream without a reload.
     title: channel.title || '',
