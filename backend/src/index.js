@@ -15,6 +15,7 @@ const channelRoutes = require('./routes/channels');
 const rtmpHooks = require('./routes/rtmpHooks');
 const hlsProxy = require('./routes/hlsProxy');
 const embed = require('./routes/embed');
+const tokenAccount = require('./routes/tokenAccount');
 const watch = require('./routes/watch');
 const youtubeAuth = require('./routes/youtubeAuth');
 const youtube = require('./youtube');
@@ -127,6 +128,7 @@ app.get('/api/tools/load-test.js', requireAuth, (req, res) => {
 app.use('/api', authRoutes);
 app.use('/auth', auth0Routes);
 app.use('/api/channels', channelRoutes);
+app.use('/api/account/signed-tokens', tokenAccount);
 app.use('/api/rtmp', rtmpHooks);
 app.use('/api/youtube', youtubeAuth);
 app.use('/api/facebook', facebookAuth);

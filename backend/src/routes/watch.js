@@ -24,6 +24,9 @@ router.get('/:channelId/:token', (req, res) => {
   const channel = db.channels[req.params.channelId];
   if (!channel) return res.status(404).send('This stream is not available here.');
 
+  // Signed Tokens: no Public Link, so nothing gets round the tokens.
+  if (channel.websiteMode === 'tokens') return res.status(404).send('This stream is not available here.');
+
   const output = (channel.outputs || []).find((o) => o.type === 'public-link');
   if (!output || !output.enabled || !output.token || !secretMatches(req.params.token, output.token)) {
     return res.status(404).send('This stream is not available here.');

@@ -160,6 +160,11 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
   }
+  // HTML (the embed code, open to anyone) or Signed Tokens (only viewers
+  // with a token from the club site - see signedTokens.js).
+  if (req.body.websiteMode === 'html' || req.body.websiteMode === 'tokens') {
+    channel.websiteMode = req.body.websiteMode;
+  }
   writeDb(db);
   res.json(channel);
 });
@@ -258,6 +263,9 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
   }
 
   if (req.body && req.body.type === 'public-link') {
+    if (channel.websiteMode === 'tokens') {
+      return res.status(400).json({ error: 'A Public Link isn\'t available while Your website uses Signed Tokens' });
+    }
     if (channel.outputs.some((o) => o.type === 'public-link')) {
       return res.status(400).json({ error: 'This channel already has a public link' });
     }

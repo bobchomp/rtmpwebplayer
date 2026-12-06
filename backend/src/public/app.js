@@ -6,6 +6,8 @@
   var detailView = document.getElementById('channel-detail-view');
   var headerChannelActions = document.getElementById('header-channel-actions');
   var statsView = document.getElementById('stats-view');
+  var tokensView = document.getElementById('tokens-view');
+  var tokensBtn = document.getElementById('tokens-btn');
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
@@ -78,6 +80,7 @@
     var match = hash.match(/^#\/channel\/([^/]+)/);
     if (match) return { view: 'detail', channelId: decodeURIComponent(match[1]) };
     if (hash === '#/stats') return { view: 'stats' };
+    if (hash === '#/signed-tokens') return { view: 'tokens' };
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
@@ -94,6 +97,7 @@
     detailView.classList.add('hidden');
     headerChannelActions.classList.add('hidden');
     statsView.classList.add('hidden');
+    tokensView.classList.add('hidden');
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
@@ -108,6 +112,10 @@
       document.title = 'Stats - RTMP Web Player';
       statsView.classList.remove('hidden');
       loadStats();
+    } else if (r.view === 'tokens') {
+      document.title = 'Signed Tokens - RTMP Web Player';
+      tokensView.classList.remove('hidden');
+      loadTokensPage();
     } else if (r.view === 'how-it-works') {
       document.title = 'How it works - RTMP Web Player';
       howItWorksView.classList.remove('hidden');
@@ -380,6 +388,8 @@
   var detailWebsiteToggle = document.getElementById('detail-website-toggle');
   var detailWebsiteHint = document.getElementById('detail-website-hint');
   var websiteHtmlBtn = document.getElementById('website-html-btn');
+  var detailWebsiteMode = document.getElementById('detail-website-mode');
+  enhanceSelect(detailWebsiteMode);
   var websiteHtmlModalBackdrop = document.getElementById('website-html-modal-backdrop');
   var websiteHtmlCloseBtn = document.getElementById('website-html-close-btn');
 
@@ -1572,15 +1582,23 @@
 
     currentChannelMetadata = { title: channel.title || '', description: channel.description || '' };
 
+    var tokensMode = channel.websiteMode === 'tokens';
+    detailWebsiteMode.value = tokensMode ? 'tokens' : 'html';
+    detailWebsiteMode.syncAppSelect();
+    websiteHtmlBtn.classList.toggle('hidden', tokensMode);
     detailWebsiteToggle.checked = channel.embedEnabled !== false;
-    detailWebsiteHint.textContent = channel.embedEnabled !== false
-      ? 'Click Website HTML for the code to paste into your website.'
-      : 'Off. The player on your website shows as offline, even while you\'re streaming. You can still watch here.';
+    detailWebsiteHint.textContent = channel.embedEnabled === false
+      ? 'Off. The player on your website shows as offline, even while you\'re streaming. You can still watch here.'
+      : tokensMode
+        ? 'Only members with a token from your club site can watch. See Signed Tokens at the top.'
+        : 'Click Website HTML for the code to paste into your website.';
 
     var outputs = channel.outputs || [];
     if (websiteOutputRow.parentNode) websiteOutputRow.parentNode.removeChild(websiteOutputRow);
     detailOutputsList.innerHTML = '';
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
+    // Signed Tokens: no Public Link, so nothing gets round the tokens.
+    addOutputTypePublicLinkBtn.classList.toggle('hidden', tokensMode);
     addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled);
     addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled);
     // Saved order first (see /output-order); anything not in it yet, such
@@ -1602,6 +1620,7 @@
         return;
       }
       var isPublicLink = output.type === 'public-link';
+      if (isPublicLink && tokensMode) return;
       // Never rendered as visible text (screen shares, screenshots) - the
       // token in this URL is a real access-control secret now, same trust
       // level as a stream key, so it only ever leaves via the Copy button.
@@ -1777,6 +1796,24 @@
       api('/api/channels/' + currentChannelId + '/regenerate-key', { method: 'POST' })
         .then(refreshChannelDetail)
         .catch(function (err) { alert(err.message); });
+    });
+
+    detailWebsiteMode.addEventListener('change', function () {
+      var toTokens = detailWebsiteMode.value === 'tokens';
+      var question = toTokens
+        ? 'Switch Your website to Signed Tokens? The embed code stops showing the stream, and only members with a token from your club site can watch. The Public Link is hidden.'
+        : 'Switch Your website back to HTML? Anyone can watch through the embed code again, and tokens stop being needed.';
+      if (!confirm(question)) {
+        detailWebsiteMode.value = toTokens ? 'html' : 'tokens';
+        detailWebsiteMode.syncAppSelect();
+        return;
+      }
+      api('/api/channels/' + currentChannelId + '/website-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ websiteMode: detailWebsiteMode.value }),
+      })
+        .then(function () { refreshTokensButton(); return refreshChannelDetail(); })
+        .catch(function (err) { alert(err.message); refreshChannelDetail(); });
     });
 
     detailWebsiteToggle.addEventListener('change', function () {
@@ -1960,9 +1997,119 @@
     dashboardView.classList.remove('hidden');
     api('/api/config').then(function (cfg) {
       config = cfg;
+      refreshTokensButton();
       route();
     });
   }
+
+  // ===================== Signed Tokens =====================
+
+  function refreshTokensButton() {
+    api('/api/account/signed-tokens/status')
+      .then(function (data) { tokensBtn.classList.toggle('hidden', !data.enabled); })
+      .catch(function () {});
+  }
+
+  var tokensChannelList = document.getElementById('tokens-channel-list');
+  var tokensChannelEmpty = document.getElementById('tokens-channel-empty');
+  var tokensSecretStatus = document.getElementById('tokens-secret-status');
+  var tokensSecretBtn = document.getElementById('tokens-secret-btn');
+  var tokensSecretLive = document.getElementById('tokens-secret-live');
+  var tokensDomainsInput = document.getElementById('tokens-domains-input');
+  var tokensSiteUrlInput = document.getElementById('tokens-site-url-input');
+  var tokensRefusalInput = document.getElementById('tokens-refusal-input');
+  var tokensSettingsStatus = document.getElementById('tokens-settings-status');
+  var tokensSecretBackdrop = document.getElementById('tokens-secret-modal-backdrop');
+  var tokensSecretValue = document.getElementById('tokens-secret-value');
+  var tokensHasSecret = false;
+  wireCopyButtons(tokensView);
+  wireCopyButtons(tokensSecretBackdrop);
+
+  function formatWhen(iso) {
+    return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function loadTokensPage() {
+    return api('/api/account/signed-tokens').then(function (data) {
+      tokensChannelList.innerHTML = '';
+      tokensChannelEmpty.classList.toggle('hidden', data.channels.length > 0);
+      data.channels.forEach(function (c) {
+        var row = document.createElement('div');
+        row.className = 'tokens-channel-row';
+        var info = document.createElement('div');
+        info.className = 'output-info';
+        var name = document.createElement('span');
+        name.className = 'output-name';
+        name.textContent = c.name;
+        var id = document.createElement('code');
+        id.id = 'tokens-channel-id-' + c.id;
+        id.textContent = c.id;
+        info.appendChild(name);
+        info.appendChild(id);
+        var copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'secondary';
+        copy.textContent = 'Copy ID';
+        copy.addEventListener('click', function () {
+          navigator.clipboard.writeText(c.id).then(function () {
+            copy.textContent = 'Copied!';
+            setTimeout(function () { copy.textContent = 'Copy ID'; }, 1500);
+          });
+        });
+        row.appendChild(info);
+        row.appendChild(copy);
+        tokensChannelList.appendChild(row);
+      });
+
+      var s = data.settings;
+      tokensHasSecret = s.hasSecret;
+      tokensSecretStatus.textContent = s.hasSecret
+        ? 'Made on ' + formatWhen(s.secretCreatedAt) + '.'
+        : 'No secret yet. Make one, then give it to the club site\'s developer.';
+      tokensSecretBtn.textContent = s.hasSecret ? 'Make a new secret' : 'Create secret';
+      tokensSecretBtn.className = s.hasSecret ? 'secondary danger' : '';
+      tokensSecretBtn.disabled = !!data.liveChannel;
+      tokensSecretLive.classList.toggle('hidden', !data.liveChannel);
+      tokensSecretLive.textContent = data.liveChannel
+        ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be changed until it has finished.'
+        : '';
+
+      tokensDomainsInput.value = s.domains.join(', ');
+      tokensSiteUrlInput.value = s.siteUrl;
+      tokensRefusalInput.value = s.refusalMessage;
+    }).catch(function (err) { alert(err.message); });
+  }
+
+  tokensSecretBtn.addEventListener('click', function () {
+    if (tokensHasSecret && !confirm('Make a new secret? Every link the club site has already given out stops working, and the club site needs the new secret before anyone can watch again.')) return;
+    api('/api/account/signed-tokens/secret', { method: 'POST' })
+      .then(function (data) {
+        tokensSecretValue.value = data.secret;
+        tokensSecretBackdrop.classList.remove('hidden');
+        return loadTokensPage();
+      })
+      .catch(function (err) { alert(err.message); loadTokensPage(); });
+  });
+
+  document.getElementById('tokens-secret-done-btn').addEventListener('click', function () {
+    tokensSecretValue.value = '';
+    tokensSecretBackdrop.classList.add('hidden');
+  });
+
+  document.getElementById('tokens-settings-save-btn').addEventListener('click', function () {
+    tokensSettingsStatus.classList.remove('error');
+    tokensSettingsStatus.textContent = 'Saving...';
+    api('/api/account/signed-tokens/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ domains: tokensDomainsInput.value, siteUrl: tokensSiteUrlInput.value, refusalMessage: tokensRefusalInput.value }),
+    }).then(function () {
+      tokensSettingsStatus.textContent = 'Saved';
+      return loadTokensPage();
+    }).catch(function (err) {
+      tokensSettingsStatus.classList.add('error');
+      tokensSettingsStatus.textContent = err.message;
+    });
+  });
 
   // ===================== Help dropdown =====================
   var helpMenuBtn = document.getElementById('help-menu-btn');

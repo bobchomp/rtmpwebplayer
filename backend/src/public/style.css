@@ -641,3 +641,18 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
   pointer-events: none;
 }
 .secured-badge img { height: 30px; width: auto; display: block; }
+
+/* Signed Tokens page */
+.tokens-panel h3 { margin: 0 0 6px; }
+.tokens-panel > .hint { margin: 0 0 14px; }
+.tokens-channel-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.tokens-channel-row:first-child { border-top: none; padding-top: 0; }
+.tokens-channel-row .output-info { flex: 1; min-width: 0; }
+.tokens-channel-row code { font-family: var(--font-mono); font-size: 12.5px; }
+.tokens-secret-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tokens-secret-row span { flex: 1; min-width: 200px; }
+#tokens-secret-live { margin: 10px 0 0; }
+.tokens-settings { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+.tokens-settings label { display: flex; flex-direction: column; gap: 5px; }
+.tokens-settings-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+#tokens-settings-status.error { color: var(--ember); }

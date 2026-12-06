@@ -1,0 +1,208 @@
+// Signed Tokens: a channel's "Your website" output can be HTML (the embed
+// code, open to anyone) or Signed Tokens, where the player only plays for
+// people the account's own website lets in. That website's server signs a
+// short token (a JWT, HS256) with a secret shared with us, and puts it in
+// the player link:
+//
+//   https://<this site>/embed/<channel id>?token=<token>
+//
+// Token fields: sub (the club's viewer ID), ch (the channel ID), iat and exp
+// (Unix seconds), and optionally match (a name for the Stats page).
+//
+//   db.tokenSettings[account] = { secret, secretCreatedAt, domains: [], siteUrl, refusalMessage }
+//
+// The secret is kept as is, not hashed: checking a signature needs it.
+
+const crypto = require('crypto');
+const { readDb, writeDb } = require('./db');
+
+const MAX_TOKEN_LIFE_S = 12 * 60 * 60;
+// Clocks on two servers never agree exactly.
+const CLOCK_LEEWAY_S = 60;
+
+const DEFAULT_REFUSAL_MESSAGE = 'Watching this stream without a valid TV pass is against the law.';
+
+function isTokensMode(channel) {
+  return !!channel && channel.websiteMode === 'tokens';
+}
+
+// ---- Settings ----
+
+function rawSettings(db, account) {
+  return (db.tokenSettings || {})[account] || {};
+}
+
+// What the dashboard sees: never the secret itself.
+function getSettings(account) {
+  const s = rawSettings(readDb(), account);
+  return {
+    hasSecret: !!s.secret,
+    secretCreatedAt: s.secretCreatedAt || null,
+    domains: s.domains || [],
+    siteUrl: s.siteUrl || '',
+    refusalMessage: s.refusalMessage || DEFAULT_REFUSAL_MESSAGE,
+  };
+}
+
+const HOSTNAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+// Returns { errors, settings }.
+function saveSettings(account, input) {
+  const errors = [];
+  const db = readDb();
+  const next = Object.assign({}, rawSettings(db, account));
+
+  if (input.domains !== undefined) {
+    const list = (Array.isArray(input.domains) ? input.domains : String(input.domains).split(/[\s,]+/))
+      .map((d) => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+      .filter(Boolean);
+    const bad = list.filter((d) => !HOSTNAME.test(d));
+    if (bad.length) errors.push(`Not a domain: ${bad.join(', ')}`);
+    next.domains = [...new Set(list)].slice(0, 20);
+  }
+  if (input.siteUrl !== undefined) {
+    const url = String(input.siteUrl).trim();
+    if (url && !/^https:\/\/[^\s]+$/i.test(url)) errors.push('The club site link must start with https://');
+    next.siteUrl = url.slice(0, 300);
+  }
+  if (input.refusalMessage !== undefined) {
+    next.refusalMessage = String(input.refusalMessage).trim().slice(0, 500) || DEFAULT_REFUSAL_MESSAGE;
+  }
+  if (errors.length) return { errors, settings: getSettings(account) };
+
+  db.tokenSettings = db.tokenSettings || {};
+  db.tokenSettings[account] = next;
+  writeDb(db);
+  return { errors, settings: getSettings(account) };
+}
+
+// ---- The secret ----
+
+// A Signed Tokens channel of this account that's live, or whose encoder has
+// connected and is about to go live. Regenerating then would cut everyone
+// watching off, so it waits.
+function liveTokensChannel(db, account) {
+  return Object.values(db.channels || {}).find((c) => c.owner === account && isTokensMode(c) && (c.isLive || c.publishing)) || null;
+}
+
+// Makes the account's first secret, or replaces it (every older token stops
+// working). Returns { secret } or { error }.
+function regenerateSecret(account) {
+  const db = readDb();
+  const live = liveTokensChannel(db, account);
+  if (live) return { error: `${live.name} is ${live.isLive ? 'live' : 'starting'}. You can make a new secret once it has finished.` };
+  const secret = crypto.randomBytes(32).toString('base64url');
+  db.tokenSettings = db.tokenSettings || {};
+  db.tokenSettings[account] = Object.assign({}, rawSettings(db, account), {
+    secret,
+    secretCreatedAt: new Date().toISOString(),
+  });
+  writeDb(db);
+  return { secret };
+}
+
+// ---- Checking a token ----
+
+function decodePart(part) {
+  try {
+    return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+  } catch (err) {
+    return null;
+  }
+}
+
+// { ok: true, claims } or { ok: false, reason }. Reasons: missing, invalid,
+// wrong-channel, expired, too-long.
+function verifyToken(token, channel) {
+  if (typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
+  const parts = token.split('.');
+  if (parts.length !== 3 || token.length > 4096) return { ok: false, reason: 'invalid' };
+
+  const secret = rawSettings(readDb(), channel.owner).secret;
+  if (!secret) return { ok: false, reason: 'invalid' };
+
+  // Only HS256: never "none", and never whatever else a token claims.
+  const header = decodePart(parts[0]);
+  if (!header || header.alg !== 'HS256') return { ok: false, reason: 'invalid' };
+
+  const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
+  let given;
+  try {
+    given = Buffer.from(parts[2], 'base64url');
+  } catch (err) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  const claims = decodePart(parts[1]);
+  if (!claims || typeof claims !== 'object') return { ok: false, reason: 'invalid' };
+  const { sub, ch, iat, exp, match } = claims;
+  if (typeof sub !== 'string' || !sub.trim() || sub.length > 100) return { ok: false, reason: 'invalid' };
+  if (!Number.isFinite(iat) || !Number.isFinite(exp)) return { ok: false, reason: 'invalid' };
+  if (match !== undefined && (typeof match !== 'string' || match.length > 200)) return { ok: false, reason: 'invalid' };
+  if (ch !== channel.id) return { ok: false, reason: 'wrong-channel' };
+
+  const now = Date.now() / 1000;
+  if (exp - iat > MAX_TOKEN_LIFE_S || iat > now + CLOCK_LEEWAY_S) return { ok: false, reason: 'too-long' };
+  if (exp <= now - CLOCK_LEEWAY_S) return { ok: false, reason: 'expired' };
+
+  return { ok: true, claims: { sub: sub.trim(), ch, iat, exp, match: match ? match.trim() : null } };
+}
+
+// ---- What a refused viewer is told ----
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// { message, linkText, siteUrl } for a failed check.
+function refusal(reason, account) {
+  const settings = getSettings(account);
+  const base = { siteUrl: settings.siteUrl };
+  if (reason === 'expired') {
+    return Object.assign(base, {
+      message: 'Your access to this stream has ended. Go back to the club site to watch again.',
+      linkText: 'Back to the club site',
+    });
+  }
+  return Object.assign(base, { message: settings.refusalMessage, linkText: 'Get a TV pass' });
+}
+
+// A whole page, shown instead of the player.
+function refusalPage(info) {
+  const link = info.siteUrl
+    ? `<a href="${escapeHtml(info.siteUrl)}" target="_top" rel="noopener">${escapeHtml(info.linkText)}</a>`
+    : '';
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Not available</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0E0F11; color: #fff; font: 16px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; box-sizing: border-box; text-align: center; }
+  p { margin: 0; max-width: 34em; font-size: 18px; font-weight: 600; }
+  a { color: #0E0F11; background: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; }
+</style></head>
+<body><main><p>${escapeHtml(info.message)}</p>${link}</main></body></html>`;
+}
+
+// The frame-ancestors rule for a Signed Tokens channel: only the account's
+// own club site domains (and this site, for the dashboard preview).
+function frameAncestorsFor(account) {
+  const sources = getSettings(account).domains.map((d) => `https://${d}`).join(' ');
+  return `frame-ancestors 'self'${sources ? ` ${sources}` : ''}`;
+}
+
+module.exports = {
+  MAX_TOKEN_LIFE_S,
+  isTokensMode,
+  getSettings,
+  saveSettings,
+  regenerateSecret,
+  liveTokensChannel,
+  verifyToken,
+  refusal,
+  refusalPage,
+  frameAncestorsFor,
+};
