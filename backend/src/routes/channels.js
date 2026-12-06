@@ -24,15 +24,27 @@ const router = express.Router();
 // apostrophe just sits inside the wrapping quotes as-is (e.g. "Jesus'
 // Unique Commitment" -> 'Jesus' Unique Commitment') - the same convention
 // already shown in the title field's own placeholder text.
+//
+// Two exceptions get no quotes: "Church Night" in any form (any capitals,
+// spacing or a hyphen, e.g. "church night" or "Church-Night"), since it's
+// the name of the meeting rather than a sermon title; and anything typed
+// between two asterisks at each end ("**Carol Service**"), which saves as
+// just the words inside.
 const OPEN_QUOTES = new Set(['"', "'", '“', '‘']);
 const CLOSE_QUOTES = new Set(['"', "'", '”', '’']);
+const NO_QUOTES_TITLES = [/^church[\s-]*night[.!]?$/i];
 function normalizeTitleQuotes(title) {
   let t = title.trim();
   if (!t) return t;
+  if (t.length > 4 && t.startsWith('**') && t.endsWith('**')) {
+    return t.slice(2, -2).trim();
+  }
   if (t.length >= 2 && OPEN_QUOTES.has(t[0]) && CLOSE_QUOTES.has(t[t.length - 1])) {
     t = t.slice(1, -1).trim();
   }
-  return t ? `'${t}'` : t;
+  if (!t) return t;
+  if (NO_QUOTES_TITLES.some((re) => re.test(t))) return t;
+  return `'${t}'`;
 }
 
 const UPLOADS_DIR = path.join(__dirname, '..', '..', 'uploads');
@@ -596,3 +608,4 @@ router.get('/:id/health', requireAuth, async (req, res) => {
 
 module.exports = router;
 module.exports.MAX_OUTPUTS = MAX_OUTPUTS;
+module.exports.normalizeTitleQuotes = normalizeTitleQuotes;
