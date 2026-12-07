@@ -7,7 +7,8 @@
   var headerChannelActions = document.getElementById('header-channel-actions');
   var statsView = document.getElementById('stats-view');
   var tokensView = document.getElementById('tokens-view');
-  var tokensBtn = document.getElementById('tokens-btn');
+  var tokensMenu = document.getElementById('tokens-menu');
+  var tokensDocsView = document.getElementById('tokens-docs-view');
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
@@ -81,6 +82,7 @@
     if (match) return { view: 'detail', channelId: decodeURIComponent(match[1]) };
     if (hash === '#/stats') return { view: 'stats' };
     if (hash === '#/signed-tokens') return { view: 'tokens' };
+    if (hash === '#/signed-tokens/docs') return { view: 'tokens-docs' };
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
@@ -98,6 +100,7 @@
     headerChannelActions.classList.add('hidden');
     statsView.classList.add('hidden');
     tokensView.classList.add('hidden');
+    tokensDocsView.classList.add('hidden');
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
@@ -116,6 +119,10 @@
       document.title = 'Signed Tokens - RTMP Web Player';
       tokensView.classList.remove('hidden');
       loadTokensPage();
+    } else if (r.view === 'tokens-docs') {
+      document.title = 'Signed Tokens documentation - RTMP Web Player';
+      tokensDocsView.classList.remove('hidden');
+      loadTokensDocs();
     } else if (r.view === 'how-it-works') {
       document.title = 'How it works - RTMP Web Player';
       howItWorksView.classList.remove('hidden');
@@ -2010,7 +2017,7 @@
 
   function refreshTokensButton() {
     api('/api/account/signed-tokens/status')
-      .then(function (data) { tokensBtn.classList.toggle('hidden', !data.enabled); })
+      .then(function (data) { tokensMenu.classList.toggle('hidden', !data.enabled); })
       .catch(function () {});
   }
 
@@ -2027,10 +2034,6 @@
   var tokensSecretBackdrop = document.getElementById('tokens-secret-modal-backdrop');
   var tokensSecretValue = document.getElementById('tokens-secret-value');
   var tokensHasSecret = false;
-  document.getElementById('tokens-iframe-sample').textContent =
-    '<iframe\n  src="' + embedOrigin() + '/embed/' + 'CHANNEL_ID?token=TOKEN"\n' +
-    '  style="width:100%;aspect-ratio:16/9;border:0;"\n' +
-    '  allow="autoplay *; fullscreen *" allowfullscreen></iframe>';
   wireCopyButtons(tokensView);
   wireCopyButtons(tokensSecretBackdrop);
 
@@ -2092,6 +2095,77 @@
     }).catch(function (err) { alert(err.message); });
   }
 
+  // ---- Documentation page ----
+
+  // Fills in this account's own values (player address, channel IDs) so the
+  // samples can be copied as they are.
+  function loadTokensDocs() {
+    var base = embedOrigin();
+    return api('/api/account/signed-tokens').then(function (data) {
+      var first = data.channels.length ? data.channels[0].id : 'YOUR_CHANNEL_ID';
+      Array.prototype.forEach.call(tokensDocsView.querySelectorAll('.docs-base'), function (el) { el.textContent = base; });
+      Array.prototype.forEach.call(tokensDocsView.querySelectorAll('.docs-channel'), function (el) { el.textContent = first; });
+
+      var channels = document.getElementById('docs-channels');
+      channels.innerHTML = '';
+      if (!data.channels.length) channels.textContent = 'None yet: switch a channel\'s Your website to Signed Tokens.';
+      data.channels.forEach(function (c) {
+        var line = document.createElement('div');
+        var code = document.createElement('code');
+        code.textContent = c.id;
+        line.appendChild(code);
+        line.appendChild(document.createTextNode(' (' + c.name + ')'));
+        channels.appendChild(line);
+      });
+      var s = data.settings;
+      document.getElementById('docs-domains').textContent = s.domains.length ? s.domains.join(', ') : 'None yet: add them under Manage, or the player won\'t appear anywhere.';
+      document.getElementById('docs-secret').textContent = s.hasSecret ? 'Made on ' + formatWhen(s.secretCreatedAt) + ' (shown only when made).' : 'Not made yet: create one under Manage.';
+
+      document.getElementById('docs-iframe').textContent =
+        '<iframe\n  src="' + base + '/embed/' + first + '?token=TOKEN"\n' +
+        '  style="width:100%;aspect-ratio:16/9;border:0;"\n' +
+        '  allow="autoplay *; fullscreen *" allowfullscreen></iframe>';
+
+      document.getElementById('docs-spec').textContent = [
+        'SIGNED TOKENS - INTEGRATION SPEC',
+        '',
+        'Goal: show a members-only live stream on the club site.',
+        'No API calls. The club site server signs a JWT; the player verifies it.',
+        '',
+        'Player URL:  ' + base + '/embed/{CHANNEL_ID}?token={JWT}',
+        'Channel ID:  ' + first,
+        'Embed:       <iframe src="{player URL}" allow="autoplay *; fullscreen *" allowfullscreen',
+        '               style="width:100%;aspect-ratio:16/9;border:0;"></iframe>',
+        'Page:        must be https, on a domain listed under Manage > Club site.',
+        '',
+        'JWT:         compact JWS, header {"alg":"HS256","typ":"JWT"}, HMAC-SHA256',
+        '             with the shared secret (server-side only; env RWP_TOKEN_SECRET).',
+        'Claims:',
+        '  sub    string, required, 1-100 chars. Stable unique member ID (not email).',
+        '  ch     string, required. Must equal CHANNEL_ID in the URL.',
+        '  exp    number, required. Unix seconds.',
+        '  iat    number, optional. Unix seconds.',
+        '  match  string, optional, <=200 chars. Match name for stats.',
+        'Rules:',
+        '  exp - (iat or now) <= 43200 (12 h). iat <= now + 60. exp > now - 60.',
+        '  Recommended: exp = min(kickoff + 4h, now + 12h).',
+        '  Make a new token on every page load; only for members allowed to watch.',
+        '  Never send the secret to the browser. Do not cache pages containing tokens.',
+        '',
+        'Behaviour:',
+        '  Invalid/missing/too-long token -> club refusal message + link to club site.',
+        '  Expired token (at load or later) -> "Your access to this stream has ended".',
+        '  Same sub opens the channel elsewhere -> older page stops within ~5 s,',
+        '    shows a message and a "Watch here instead" button. Nothing to build.',
+        '  Player URL opened directly in a tab (not in an iframe) -> refused.',
+        '  Before the stream starts the player shows the offline thumbnail and',
+        '    goes live by itself.',
+        '',
+        'Secret changes (new or deleted) invalidate all existing tokens.'
+      ].join('\n');
+    }).catch(function (err) { alert(err.message); });
+  }
+
   tokensSecretBtn.addEventListener('click', function () {
     if (tokensHasSecret && !confirm('Make a new secret? Every link the club site has already given out stops working, and the club site needs the new secret before anyone can watch again.')) return;
     api('/api/account/signed-tokens/secret', { method: 'POST' })
@@ -2130,31 +2204,39 @@
     });
   });
 
-  // ===================== Help dropdown =====================
-  var helpMenuBtn = document.getElementById('help-menu-btn');
-  var helpMenuPanel = document.getElementById('help-menu-panel');
+  // ===================== Header dropdowns (Help, Signed Tokens) =====================
+  var headerMenus = [
+    { btn: document.getElementById('help-menu-btn'), panel: document.getElementById('help-menu-panel') },
+    { btn: document.getElementById('tokens-menu-btn'), panel: document.getElementById('tokens-menu-panel') },
+  ];
 
-  function closeHelpMenu() {
-    helpMenuPanel.classList.add('hidden');
-    helpMenuBtn.classList.remove('help-menu-btn-open');
-    helpMenuBtn.setAttribute('aria-expanded', 'false');
+  function closeMenu(menu) {
+    menu.panel.classList.add('hidden');
+    menu.btn.classList.remove('help-menu-btn-open');
+    menu.btn.setAttribute('aria-expanded', 'false');
   }
-  function openHelpMenu() {
-    helpMenuPanel.classList.remove('hidden');
-    helpMenuBtn.classList.add('help-menu-btn-open');
-    helpMenuBtn.setAttribute('aria-expanded', 'true');
+  function closeAllMenus() {
+    headerMenus.forEach(closeMenu);
   }
-  helpMenuBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    if (helpMenuPanel.classList.contains('hidden')) openHelpMenu();
-    else closeHelpMenu();
+  headerMenus.forEach(function (menu) {
+    menu.btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var opening = menu.panel.classList.contains('hidden');
+      // Only one open at a time.
+      closeAllMenus();
+      if (opening) {
+        menu.panel.classList.remove('hidden');
+        menu.btn.classList.add('help-menu-btn-open');
+        menu.btn.setAttribute('aria-expanded', 'true');
+      }
+    });
   });
   // Any click elsewhere on the page (including a route change triggered by
-  // one of this menu's own links) closes it - without this it'd stay open
-  // hovering over whatever view you just navigated to.
-  document.addEventListener('click', closeHelpMenu);
+  // one of a menu's own links) closes them - without this one would stay
+  // open hovering over whatever view you just navigated to.
+  document.addEventListener('click', closeAllMenus);
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeHelpMenu();
+    if (e.key === 'Escape') closeAllMenus();
   });
 
   logoutBtn.addEventListener('click', function () {

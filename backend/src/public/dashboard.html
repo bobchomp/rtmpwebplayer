@@ -35,7 +35,15 @@
       <!-- status-link:end -->
       <a href="#/" id="channels-btn" class="secondary">Channels</a>
       <a href="#/stats" id="stats-btn" class="secondary">Stats</a>
-      <a href="#/signed-tokens" id="tokens-btn" class="secondary hidden">Signed Tokens</a>
+      <div class="help-menu hidden" id="tokens-menu">
+        <button type="button" id="tokens-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
+          Signed Tokens <span class="help-menu-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="help-menu-panel hidden" id="tokens-menu-panel" role="menu">
+          <a href="#/signed-tokens" role="menuitem">Manage</a>
+          <a href="#/signed-tokens/docs" role="menuitem">Documentation</a>
+        </div>
+      </div>
       <div class="help-menu">
         <button type="button" id="help-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
           Help <span class="help-menu-caret" aria-hidden="true">&#9662;</span>
@@ -286,54 +294,257 @@
       </div>
     </section>
 
-    <section class="panel tokens-panel tokens-docs">
-      <h3>Instructions for the club site</h3>
-      <h4>Getting started</h4>
-      <ol>
-        <li>On the channel's page, switch <b>Your website</b> to <b>Signed Tokens</b>.</li>
-        <li>Under <b>Club site</b> above, add the club site's domains and its link, and check the message.</li>
-        <li>Create a signing secret and put it in the club site's server settings, for example as <code>RWP_TOKEN_SECRET</code>.</li>
-        <li>On each match page, check the member has paid, make a token and show the player with it.</li>
-      </ol>
+    <p class="hint tokens-docs-pointer">Instructions for the club site's developer are under <b>Signed Tokens → Documentation</b>.</p>
+  </div>
 
-      <h4>Making a token</h4>
-      <p>A token is a standard JWT signed with HS256 using the secret, made on the club site's server each time a member opens the match page. Most languages have a library for it. It holds:</p>
-      <table class="tokens-fields">
-        <thead><tr><th>Field</th><th>What it is</th></tr></thead>
-        <tbody>
-          <tr><td><code>sub</code></td><td>The club's ID for the member, such as a member number (never a name or email). Shown as Viewer ID in Stats.</td></tr>
-          <tr><td><code>ch</code></td><td>The channel ID from the list above.</td></tr>
-          <tr><td><code>iat</code></td><td>Optional: when the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
-          <tr><td><code>exp</code></td><td>When it stops working, in Unix seconds. At most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</td></tr>
-          <tr><td><code>match</code></td><td>Optional: the match name, shown as Match in Stats.</td></tr>
-        </tbody>
-      </table>
-      <p>Set <code>exp</code> from the kick-off time, not from now, so it can't run out during the match: kick-off plus 4 hours covers a late start and extra time. Tokens can't last more than 12 hours, so cap it at 12 hours from now, as below. A page opened more than 8 hours before kick-off then gets a shorter token, and the member reloads the page nearer the time to get a fresh one.</p>
-      <pre><code>// Node, with the jsonwebtoken package
-import jwt from 'jsonwebtoken';
+  <div id="tokens-docs-view" class="hidden">
+    <div class="tokens-docs docs-page">
+      <section class="panel">
+        <h2>Signed Tokens: documentation</h2>
+        <p>Signed Tokens let a channel's stream be watched only by people your own website lets in, such as paying members of a club. Your website's server makes a short <b>signed token</b> for each member and puts it in the player link. The player checks the token and plays, or explains why it can't.</p>
+        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here: there is no API to call.</p>
+        <ul>
+          <li><b>One shared secret</b>, kept on the club site's server.</li>
+          <li><b>One token per member per page load</b>, signed with that secret (a standard JWT, HS256).</li>
+          <li><b>One iframe</b> on the match page, with the token in its link.</li>
+        </ul>
+      </section>
 
-const now = Math.floor(Date.now() / 1000);
-const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
-const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
-const token = jwt.sign(
-  { sub: member.id, ch: CHANNEL_ID, match: match.title, iat: now, exp },
-  process.env.RWP_TOKEN_SECRET,
-  { algorithm: 'HS256' }
-);</code></pre>
+      <section class="panel">
+        <h3>Your values</h3>
+        <p>These are filled in from this account, and used in the code samples below.</p>
+        <table class="tokens-fields">
+          <tbody>
+            <tr><td>Player address</td><td><code class="docs-base"></code></td></tr>
+            <tr><td>Channel IDs</td><td id="docs-channels"></td></tr>
+            <tr><td>Allowed domains</td><td id="docs-domains"></td></tr>
+            <tr><td>Signing secret</td><td id="docs-secret"></td></tr>
+          </tbody>
+        </table>
+      </section>
 
-      <h4>Showing the player</h4>
-      <p>Put the token in the player link, in an iframe on the match page:</p>
-      <pre><code id="tokens-iframe-sample"></code></pre>
-      <p>Make a new token each time the page loads, and don't cache or share it. The player only appears on the domains listed under <b>Club site</b>, over https.</p>
+      <section class="panel">
+        <h3>How it works</h3>
+        <ol>
+          <li>A member opens a match page on the club site.</li>
+          <li>The club site's server checks they're allowed to watch (signed in, paid). If not, it doesn't show the player.</li>
+          <li>If they are, it makes a token saying who they are, which channel, and until when, signed with the secret.</li>
+          <li>The page shows the player in an iframe, with the token in the link.</li>
+          <li>The player checks the token's signature, channel and expiry, and that the page around it is on one of the allowed domains. If all is well it plays; otherwise it shows a message.</li>
+          <li>While it plays, the player keeps checking in. If the same member opens the stream somewhere else, or the token runs out, it stops and says why.</li>
+        </ol>
+        <p>The club site never calls this app, and this app never calls the club site. They share only the secret.</p>
+      </section>
 
-      <h4>What viewers see</h4>
-      <ul>
-        <li>Before the stream starts, the offline thumbnail. The player goes live by itself.</li>
-        <li>Without a valid token, or on another site: the message above, with a link to the club site.</li>
-        <li>After <code>exp</code>: "Your access to this stream has ended", with a link back to the club site.</li>
-        <li>One device at a time: opening the match on another device stops it on the first, which explains why and offers <b>Watch here instead</b>.</li>
-      </ul>
-    </section>
+      <section class="panel">
+        <h3>Setting up</h3>
+        <h4>On this dashboard</h4>
+        <ol>
+          <li>On the channel's page, switch <b>Your website</b> to <b>Signed Tokens</b>.</li>
+          <li>Open <b>Signed Tokens → Manage</b>. Copy the channel's ID.</li>
+          <li>Under <b>Club site</b>, add the club site's domain (just the domain, without <code>https://</code>) and its link, check the message, and press <b>Save</b>.</li>
+          <li>Under <b>Signing secret</b>, press <b>Create secret</b> and copy it. It's shown once.</li>
+        </ol>
+        <h4>On the club site's server</h4>
+        <ol>
+          <li>Store the secret and channel ID as server settings, for example environment variables <code>RWP_TOKEN_SECRET</code> and <code>RWP_CHANNEL_ID</code>. Never put the secret in a web page or in code that runs in the browser.</li>
+          <li>On each match page, after checking the member may watch, make a token (below) and show the player with it.</li>
+          <li>Open the page as a member and check the player appears. If it doesn't, see <b>Troubleshooting</b> at the end.</li>
+        </ol>
+      </section>
+
+      <section class="panel">
+        <h3>The token</h3>
+        <p>A token is a <a href="https://www.rfc-editor.org/rfc/rfc7519" target="_blank" rel="noopener">JSON Web Token (JWT)</a> in its usual compact form: three base64url parts separated by dots. It must be signed with <b>HS256</b> (HMAC with SHA-256) using the signing secret exactly as copied. Its header is <code>{"alg":"HS256","typ":"JWT"}</code>; any other algorithm is refused.</p>
+        <table class="tokens-fields">
+          <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td><code>sub</code></td><td>string</td><td>Yes</td><td>The club's ID for the member, 1 to 100 characters. Use a member number or account ID, never a name or email. Shown as <b>Viewer ID</b> in Stats, and used for the one-device rule.</td></tr>
+            <tr><td><code>ch</code></td><td>string</td><td>Yes</td><td>The channel ID. Must match the channel in the player link.</td></tr>
+            <tr><td><code>exp</code></td><td>number</td><td>Yes</td><td>When the token stops working, in Unix seconds (seconds since 1 January 1970, UTC).</td></tr>
+            <tr><td><code>iat</code></td><td>number</td><td>No</td><td>When the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
+            <tr><td><code>match</code></td><td>string</td><td>No</td><td>The match's name, up to 200 characters, shown as <b>Match</b> in Stats. Without it, Stats groups a member's viewing by broadcast instead.</td></tr>
+          </tbody>
+        </table>
+        <p>Other fields are ignored. An example of what a token holds (decoded):</p>
+        <pre><code>{
+  "sub": "member-10482",
+  "ch": "<span class="docs-channel"></span>",
+  "match": "Club vs Rivals FC",
+  "iat": 1797000000,
+  "exp": 1797021600
+}</code></pre>
+        <h4>What the player checks</h4>
+        <p>A token is accepted only if all of these are true:</p>
+        <ol>
+          <li>It's three base64url parts and no longer than 4,096 characters.</li>
+          <li>The header's <code>alg</code> is <code>HS256</code>, and the signature matches the account's current secret.</li>
+          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters.</li>
+          <li><code>ch</code> is the channel in the player link.</li>
+          <li>It lasts no more than <b>12 hours</b>: <code>exp</code> is at most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</li>
+          <li><code>iat</code>, if present, isn't more than a minute in the future.</li>
+          <li><code>exp</code> hasn't passed. One minute's allowance is given either way for the two servers' clocks being slightly out.</li>
+        </ol>
+        <p>Making a new secret, or deleting it, stops every token signed with the old one.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Making a token</h3>
+        <p>Make a fresh token each time a member opens the match page. Each example builds the player link for one member and one match.</p>
+
+        <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
+        <pre><code>import jwt from 'jsonwebtoken'; // npm install jsonwebtoken
+
+const BASE = '<span class="docs-base"></span>';
+const CHANNEL_ID = process.env.RWP_CHANNEL_ID;
+
+export function playerUrl(member, match) {
+  const now = Math.floor(Date.now() / 1000);
+  const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
+  // From kick-off, not from now, and never more than 12 hours.
+  const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
+  const token = jwt.sign(
+    { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp },
+    process.env.RWP_TOKEN_SECRET,
+    { algorithm: 'HS256' }
+  );
+  return `${BASE}/embed/${CHANNEL_ID}?token=${token}`;
+}</code></pre>
+
+        <h4>Node.js, with no library</h4>
+        <pre><code>import crypto from 'node:crypto';
+
+const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+export function signToken(claims, secret) {
+  const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('base64url');
+  return `${body}.${signature}`;
+}</code></pre>
+
+        <h4>Python, with <code>PyJWT</code></h4>
+        <pre><code>import os, time
+import jwt  # pip install PyJWT
+
+BASE = "<span class="docs-base"></span>"
+CHANNEL_ID = os.environ["RWP_CHANNEL_ID"]
+
+def player_url(member_id, match_title, kickoff_unix):
+    now = int(time.time())
+    exp = min(kickoff_unix + 4 * 3600, now + 12 * 3600)
+    token = jwt.encode(
+        {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "iat": now, "exp": exp},
+        os.environ["RWP_TOKEN_SECRET"],
+        algorithm="HS256",
+    )
+    return f"{BASE}/embed/{CHANNEL_ID}?token={token}"</code></pre>
+
+        <h4>PHP, with <code>firebase/php-jwt</code></h4>
+        <pre><code>use Firebase\JWT\JWT; // composer require firebase/php-jwt
+
+$base = '<span class="docs-base"></span>';
+$channelId = getenv('RWP_CHANNEL_ID');
+$now = time();
+$exp = min($kickoffUnix + 4 * 3600, $now + 12 * 3600);
+$token = JWT::encode([
+    'sub' => (string) $memberId,
+    'ch' => $channelId,
+    'match' => $matchTitle,
+    'iat' => $now,
+    'exp' => $exp,
+], getenv('RWP_TOKEN_SECRET'), 'HS256');
+$playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
+        <p>Any other language works the same way: use a well-known JWT library, choose HS256, and sign the fields above with the secret.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Choosing the expiry</h3>
+        <p>A token works from the moment it's made until <code>exp</code>. It knows nothing about the stream: the player shows the offline thumbnail before the stream starts, goes live by itself, and stops when the token runs out, wherever the match has got to.</p>
+        <ul>
+          <li>Set <code>exp</code> from the <b>kick-off time</b>, not from now. Kick-off plus 4 hours covers a late start, extra time and penalties.</li>
+          <li>Cap it at <b>12 hours from now</b>, or the token is refused. A page opened more than 8 hours before kick-off then gets a shorter token; the member just reloads the page nearer the time.</li>
+          <li>Don't make tokens shorter than the match to save effort: a token that runs out mid-match stops the stream with "Your access to this stream has ended".</li>
+        </ul>
+        <p>Example: kick-off at 15:00. A member opens the page at 13:30 and gets a token lasting until 19:00. The stream runs from 14:50 to 17:00, and the token never gets in the way.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Showing the player</h3>
+        <p>Put the player link in an iframe on the match page:</p>
+        <pre><code id="docs-iframe"></code></pre>
+        <ul>
+          <li>The page must be served over <b>https</b>, from one of the allowed domains under <b>Manage → Club site</b>. On any other site the browser refuses to show the player.</li>
+          <li><code>allow="autoplay *; fullscreen *"</code> lets the player go full screen and start sound after a tap. Keep the <code>*</code>s: some website plugins load iframes in a way that otherwise blocks full screen.</li>
+          <li>Make a new token each time the page loads. Don't cache the page with the token in it, and don't email or share player links: each one is for one member.</li>
+          <li>A token is URL-safe as it is; it doesn't need encoding.</li>
+          <li>A player link opened on its own in a browser tab is refused. It only works inside the club site's page.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>One device at a time</h3>
+        <p>Each member can watch a channel on one device at a time. The newest device wins:</p>
+        <ol>
+          <li>Each time the player opens with a valid token, that page becomes the member's current one for the channel. Two tabs on the same computer count as two devices.</li>
+          <li>Any older page for the same member and channel stops within about 5 seconds, and says: "This match is now playing on another device signed in to your account, so it has stopped here. Your account can watch on one device at a time."</li>
+          <li>It offers a <b>Watch here instead</b> button, which takes the stream back (stopping the other device the same way).</li>
+        </ol>
+        <p>The member is identified by <code>sub</code>, so give each member the same <code>sub</code> every time, and different members different ones. Nothing is needed on the club site for this. If this app's server restarts, the first device to check in afterwards carries on.</p>
+      </section>
+
+      <section class="panel">
+        <h3>What viewers see</h3>
+        <table class="tokens-fields">
+          <thead><tr><th>Situation</th><th>The player shows</th></tr></thead>
+          <tbody>
+            <tr><td>Valid token, before the stream starts</td><td>The offline thumbnail. It goes live by itself.</td></tr>
+            <tr><td>Valid token, stream live</td><td>The live thumbnail and play button.</td></tr>
+            <tr><td>No token, a bad signature, the wrong channel, or lasting over 12 hours</td><td>The message under <b>Manage → Club site</b>, with a button to the club site link.</td></tr>
+            <tr><td>Expired token, when opened or while playing</td><td>"Your access to this stream has ended. Go back to the club site to watch again." with a link back.</td></tr>
+            <tr><td>Same member opens it elsewhere</td><td>The one-device message and <b>Watch here instead</b>.</td></tr>
+            <tr><td>Page not on an allowed domain</td><td>Nothing: the browser blocks the frame.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>Stats</h3>
+        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns. The CSV, Excel and PDF exports include the same columns. Only viewers with a valid token and the current device are counted.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Security</h3>
+        <ul>
+          <li>Anyone with the secret can make tokens. Keep it only in the club site's server settings, never in a web page, browser code, an app or a public repository.</li>
+          <li>If it may have leaked, use <b>Make a new secret</b> under Manage, then update the club site straight away. Every older token stops. This is turned off while a Signed Tokens channel is live or starting, so it can't cut off a match.</li>
+          <li>Tokens end up in browser history and server logs, which is why they're capped at 12 hours and tied to one channel.</li>
+          <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports.</li>
+          <li>The stream's video pieces are locked to each broadcast, and the playlist to a valid token and device, so a copied stream address stops working.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Troubleshooting</h3>
+        <table class="tokens-fields">
+          <thead><tr><th>What happens</th><th>Likely cause</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td>The player area is blank or the browser says it refused to connect</td><td>The page isn't on an allowed domain, or isn't https</td><td>Add the exact domain (with or without <code>www.</code>, as used) under Manage → Club site, and Save.</td></tr>
+            <tr><td>The club message shows for a member who has paid</td><td>The secret doesn't match (it was replaced, or copied wrongly), the channel ID is wrong, or the token lasts over 12 hours</td><td>Copy the secret and channel ID again; check <code>exp</code> is within 12 hours.</td></tr>
+            <tr><td>"Your access to this stream has ended" too early</td><td><code>exp</code> set from now rather than kick-off, or the club server's clock is wrong</td><td>Set <code>exp</code> from kick-off; check the server's clock.</td></tr>
+            <tr><td>The stream stops by itself with the one-device message</td><td>The same <code>sub</code> opened it somewhere else, including another tab</td><td>Expected. Give each member their own <code>sub</code>.</td></tr>
+            <tr><td>Different members knock each other off</td><td>They share a <code>sub</code></td><td>Use a unique ID per member.</td></tr>
+            <tr><td>A player link plays when opened directly</td><td>You're signed in to this dashboard as the channel's owner</td><td>Expected for the owner. Test in a private window.</td></tr>
+            <tr><td>Nothing plays, no message</td><td>The stream isn't live yet</td><td>The player goes live by itself once streaming starts.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>Quick reference for AI assistants</h3>
+        <p>A compact specification for generating the club site's integration.</p>
+        <pre><code id="docs-spec"></code></pre>
+      </section>
+    </div>
   </div>
 
   <div id="stats-view" class="hidden">
