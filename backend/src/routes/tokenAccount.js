@@ -26,7 +26,7 @@ router.get('/', (req, res) => {
   res.json({
     channels: tokensChannels(db, account).map((c) => ({ id: c.id, name: c.name })),
     settings: signedTokens.getSettings(account),
-    // Regenerating is off while a Signed Tokens channel is live or starting.
+    // Deleting the secret is off while a Signed Tokens channel is live or starting.
     liveChannel: live ? { name: live.name, isLive: !!live.isLive } : null,
   });
 });
@@ -41,8 +41,13 @@ router.patch('/settings', (req, res) => {
 router.post('/secret', (req, res) => {
   res.set('Cache-Control', 'no-store');
   const result = signedTokens.regenerateSecret(currentAccount(req));
-  if (result.error) return res.status(409).json({ error: result.error });
   res.status(201).json({ secret: result.secret });
+});
+
+// Ends the previous secret's 24 hours early.
+router.delete('/secret/previous', (req, res) => {
+  signedTokens.stopPreviousSecret(currentAccount(req));
+  res.status(204).end();
 });
 
 // Deletes the secret: every token stops working until a new one is made.

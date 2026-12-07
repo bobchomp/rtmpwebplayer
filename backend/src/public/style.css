@@ -701,3 +701,6 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 .country-chips:empty::before { content: "None. Everyone can watch."; color: var(--slate, #62666D); font-size: 13px; }
 .country-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--ember-tint); color: var(--ember); font: 600 12.5px/1.2 var(--font-display); }
 .country-chip button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 4px; font-size: 15px; line-height: 1; }
+
+.tokens-previous { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--amber-tint); border: 1px solid #EAD9AE; color: #6B4E14; font-size: 13.5px; }
+.tokens-previous span { flex: 1; min-width: 220px; }

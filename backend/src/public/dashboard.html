@@ -269,6 +269,10 @@
         <button type="button" id="tokens-secret-btn">Create secret</button>
         <button type="button" class="secondary danger hidden" id="tokens-secret-delete-btn">Delete secret</button>
       </div>
+      <div class="tokens-previous hidden" id="tokens-previous">
+        <span id="tokens-previous-text"></span>
+        <button type="button" class="secondary danger" id="tokens-previous-stop-btn">Stop the old secret now</button>
+      </div>
       <p class="hint hidden" id="tokens-secret-live"></p>
     </section>
 
@@ -385,7 +389,7 @@
           <li><code>iat</code>, if present, isn't more than a minute in the future.</li>
           <li><code>exp</code> hasn't passed. One minute's allowance is given either way for the two servers' clocks being slightly out.</li>
         </ol>
-        <p>Making a new secret, or deleting it, stops every token signed with the old one.</p>
+        <p>Making a new secret keeps the old one working for 24 hours, so tokens signed with either are accepted while the club site switches over. Stopping the old secret early, or deleting the secret, stops every token signed with it straight away.</p>
       </section>
 
       <section class="panel">
@@ -516,7 +520,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
         <h3>Security</h3>
         <ul>
           <li>Anyone with the secret can make tokens. Keep it only in the club site's server settings, never in a web page, browser code, an app or a public repository.</li>
-          <li>If it may have leaked, use <b>Make a new secret</b> under Manage, then update the club site straight away. Every older token stops. This is turned off while a Signed Tokens channel is live or starting, so it can't cut off a match.</li>
+          <li>To change it, use <b>Make a new secret</b> under Manage and give the new one to the club site. The old one keeps working for 24 hours so nobody watching is cut off. If the old one may have leaked, press <b>Stop the old secret now</b> once the club site has the new one. Deleting the secret is turned off while a Signed Tokens channel is live or starting.</li>
           <li>Tokens end up in browser history and server logs, which is why they're capped at 12 hours and tied to one channel.</li>
           <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports.</li>
           <li>The stream's video pieces are locked to each broadcast, and the playlist to a valid token and device, so a copied stream address stops working.</li>

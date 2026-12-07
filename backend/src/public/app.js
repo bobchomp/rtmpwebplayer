@@ -2193,12 +2193,18 @@
         : 'No secret yet. Make one, then give it to the club site\'s developer.';
       tokensSecretBtn.textContent = s.hasSecret ? 'Make a new secret' : 'Create secret';
       tokensSecretBtn.className = s.hasSecret ? 'secondary' : '';
-      tokensSecretBtn.disabled = !!data.liveChannel;
+      // A new secret is fine mid-match (the old one keeps working); deleting isn't.
+      tokensSecretBtn.disabled = false;
+      var previous = document.getElementById('tokens-previous');
+      previous.classList.toggle('hidden', !s.previousSecretUntil);
+      document.getElementById('tokens-previous-text').textContent = s.previousSecretUntil
+        ? 'The old secret keeps working until ' + formatWhen(s.previousSecretUntil) + ', so the club site has time to switch over.'
+        : '';
       tokensSecretDeleteBtn.classList.toggle('hidden', !s.hasSecret);
       tokensSecretDeleteBtn.disabled = !!data.liveChannel;
       tokensSecretLive.classList.toggle('hidden', !data.liveChannel);
       tokensSecretLive.textContent = data.liveChannel
-        ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be changed or deleted until it has finished.'
+        ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be deleted until it has finished.'
         : '';
 
       tokensDomainsInput.value = s.domains.join(', ');
@@ -2274,19 +2280,27 @@
         '  Before the stream starts the player shows the offline thumbnail and',
         '    goes live by itself.',
         '',
-        'Secret changes (new or deleted) invalidate all existing tokens.'
+        'A new secret: the old one still works for 24 h (or until stopped early).',
+        'Deleting the secret invalidates all existing tokens.'
       ].join('\n');
     }).catch(function (err) { alert(err.message); });
   }
 
   tokensSecretBtn.addEventListener('click', function () {
-    if (tokensHasSecret && !confirm('Make a new secret? Every link the club site has already given out stops working, and the club site needs the new secret before anyone can watch again.')) return;
+    if (tokensHasSecret && !confirm('Make a new secret? The old one keeps working for 24 hours, so nobody watching is cut off. Give the new one to the club site within that time.')) return;
     api('/api/account/signed-tokens/secret', { method: 'POST' })
       .then(function (data) {
         tokensSecretValue.value = data.secret;
         tokensSecretBackdrop.classList.remove('hidden');
         return loadTokensPage();
       })
+      .catch(function (err) { alert(err.message); loadTokensPage(); });
+  });
+
+  document.getElementById('tokens-previous-stop-btn').addEventListener('click', function () {
+    if (!confirm('Stop the old secret now? Links the club site made with it stop working straight away, including for anyone watching with one.')) return;
+    api('/api/account/signed-tokens/secret/previous', { method: 'DELETE' })
+      .then(loadTokensPage)
       .catch(function (err) { alert(err.message); loadTokensPage(); });
   });
 

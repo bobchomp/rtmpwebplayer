@@ -10,7 +10,11 @@
 // seconds), and optionally iat (Unix seconds) and match (a name for the
 // Stats page).
 //
-//   db.tokenSettings[account] = { secret, secretCreatedAt, domains: [], siteUrl, refusalMessage }
+//   db.tokenSettings[account] = { secret, secretCreatedAt, previousSecret,
+//                                 previousSecretUntil, domains: [], siteUrl, refusalMessage }
+//
+// Making a new secret keeps the old one working for PREVIOUS_SECRET_MS, so
+// the club site can switch over without cutting anyone off.
 //
 // The secret is kept as is, not hashed: checking a signature needs it.
 
@@ -18,6 +22,7 @@ const crypto = require('crypto');
 const { readDb, writeDb } = require('./db');
 
 const MAX_TOKEN_LIFE_S = 12 * 60 * 60;
+const PREVIOUS_SECRET_MS = 24 * 60 * 60 * 1000;
 // Clocks on two servers never agree exactly.
 const CLOCK_LEEWAY_S = 60;
 
@@ -34,11 +39,17 @@ function rawSettings(db, account) {
 }
 
 // What the dashboard sees: never the secret itself.
+// The previous secret, while it still works; null otherwise.
+function activePrevious(s) {
+  return s.previousSecret && s.previousSecretUntil && Date.parse(s.previousSecretUntil) > Date.now() ? s.previousSecret : null;
+}
+
 function getSettings(account) {
   const s = rawSettings(readDb(), account);
   return {
     hasSecret: !!s.secret,
     secretCreatedAt: s.secretCreatedAt || null,
+    previousSecretUntil: activePrevious(s) ? s.previousSecretUntil : null,
     domains: s.domains || [],
     siteUrl: s.siteUrl || '',
     refusalMessage: s.refusalMessage || DEFAULT_REFUSAL_MESSAGE,
@@ -86,20 +97,32 @@ function liveTokensChannel(db, account) {
   return Object.values(db.channels || {}).find((c) => c.owner === account && isTokensMode(c) && (c.isLive || c.publishing)) || null;
 }
 
-// Makes the account's first secret, or replaces it (every older token stops
-// working). Returns { secret } or { error }.
+// Makes the account's first secret, or a new one. The old one keeps working
+// for 24 hours (so it's fine mid-match), unless stopped sooner with
+// stopPreviousSecret. Returns { secret }.
 function regenerateSecret(account) {
   const db = readDb();
-  const live = liveTokensChannel(db, account);
-  if (live) return { error: `${live.name} is ${live.isLive ? 'live' : 'starting'}. You can make a new secret once it has finished.` };
+  const current = rawSettings(db, account);
   const secret = crypto.randomBytes(32).toString('base64url');
   db.tokenSettings = db.tokenSettings || {};
-  db.tokenSettings[account] = Object.assign({}, rawSettings(db, account), {
+  db.tokenSettings[account] = Object.assign({}, current, {
     secret,
     secretCreatedAt: new Date().toISOString(),
+    previousSecret: current.secret || null,
+    previousSecretUntil: current.secret ? new Date(Date.now() + PREVIOUS_SECRET_MS).toISOString() : null,
   });
   writeDb(db);
   return { secret };
+}
+
+// Ends the old secret's 24 hours early, for when it may have leaked.
+function stopPreviousSecret(account) {
+  const db = readDb();
+  const current = rawSettings(db, account);
+  if (!current.previousSecret) return {};
+  db.tokenSettings[account] = Object.assign({}, current, { previousSecret: null, previousSecretUntil: null });
+  writeDb(db);
+  return {};
 }
 
 // Removes the secret, so no token works until a new one is made. Same rule
@@ -111,7 +134,7 @@ function deleteSecret(account) {
   if (live) return { error: `${live.name} is ${live.isLive ? 'live' : 'starting'}. You can delete the secret once it has finished.` };
   const current = rawSettings(db, account);
   if (!current.secret) return {};
-  const { secret, secretCreatedAt, ...rest } = current;
+  const { secret, secretCreatedAt, previousSecret, previousSecretUntil, ...rest } = current;
   db.tokenSettings[account] = rest;
   writeDb(db);
   return {};
@@ -134,23 +157,26 @@ function verifyToken(token, channel) {
   const parts = token.split('.');
   if (parts.length !== 3 || token.length > 4096) return { ok: false, reason: 'invalid' };
 
-  const secret = rawSettings(readDb(), channel.owner).secret;
-  if (!secret) return { ok: false, reason: 'invalid' };
+  const settings = rawSettings(readDb(), channel.owner);
+  // The current secret, and the previous one during its 24 hours.
+  const secrets = [settings.secret, activePrevious(settings)].filter(Boolean);
+  if (!secrets.length) return { ok: false, reason: 'invalid' };
 
   // Only HS256: never "none", and never whatever else a token claims.
   const header = decodePart(parts[0]);
   if (!header || header.alg !== 'HS256') return { ok: false, reason: 'invalid' };
 
-  const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
   let given;
   try {
     given = Buffer.from(parts[2], 'base64url');
   } catch (err) {
     return { ok: false, reason: 'invalid' };
   }
-  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
-    return { ok: false, reason: 'invalid' };
-  }
+  const signedWith = (secret) => {
+    const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
+    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  };
+  if (!secrets.some(signedWith)) return { ok: false, reason: 'invalid' };
 
   const claims = decodePart(parts[1]);
   if (!claims || typeof claims !== 'object') return { ok: false, reason: 'invalid' };
@@ -281,6 +307,7 @@ module.exports = {
   getSettings,
   saveSettings,
   regenerateSecret,
+  stopPreviousSecret,
   deleteSecret,
   liveTokensChannel,
   verifyToken,
