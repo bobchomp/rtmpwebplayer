@@ -613,7 +613,7 @@
   var accessSiteLink = document.getElementById('access-site-link');
 
   // Stops playback for good on this device and says why.
-  function showAccessStopped(reason, siteUrl) {
+  function showAccessStopped(reason, siteUrl, countryMessage) {
     accessBlocked = true;
     playRequested = false;
     if (retryTimer) {
@@ -634,7 +634,9 @@
     var otherDevice = reason === 'other-device';
     accessMessage.textContent = otherDevice
       ? 'This match is now playing on another device signed in to your account, so it has stopped here. Your account can watch on one device at a time.'
-      : 'Your access to this stream has ended. Go back to the club site to watch again.';
+      : reason === 'country'
+        ? (countryMessage || 'This stream isn\'t available in your country.')
+        : 'Your access to this stream has ended. Go back to the club site to watch again.';
     accessWatchHere.hidden = !otherDevice;
     accessSiteLink.hidden = otherDevice || !siteUrl;
     if (siteUrl) accessSiteLink.href = siteUrl;
@@ -845,8 +847,9 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (!data || accessBlocked) return;
-        if (access && data.access && data.access !== 'ok') {
-          showAccessStopped(data.access, data.siteUrl);
+        // Blocked countries apply to every channel; the rest to Signed Tokens.
+        if (data.access === 'country' || (access && data.access && data.access !== 'ok')) {
+          showAccessStopped(data.access, data.siteUrl, data.countryMessage);
           return;
         }
         if (isWatchPage) renderWatchInfo(data);

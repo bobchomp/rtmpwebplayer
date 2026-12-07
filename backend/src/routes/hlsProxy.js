@@ -4,6 +4,7 @@ const { readDb } = require('../db');
 const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
+const countryBlock = require('../countryBlock');
 
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
@@ -39,6 +40,10 @@ router.get('/:channelId/:file', async (req, res) => {
   if (!channel) return res.status(404).send('Not found');
 
   const tokensMode = signedTokens.isTokensMode(channel);
+  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  // Blocked countries: no playlist. (Video pieces stay cacheable; without a
+  // playlist there's nothing to fetch them with.)
+  if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
     // playlist, rather than a token (so Cloudflare can cache it).

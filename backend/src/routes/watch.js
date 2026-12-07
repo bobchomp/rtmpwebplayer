@@ -4,6 +4,9 @@ const { readDb } = require('../db');
 const { secretMatches } = require('../safeCompare');
 const { buildPlayerHtml } = require('../playerPage');
 const { withDevBanner } = require('../devBanner');
+const { ownsChannel } = require('../accounts');
+const signedTokens = require('../signedTokens');
+const countryBlock = require('../countryBlock');
 
 const router = express.Router();
 
@@ -40,6 +43,12 @@ router.get('/:channelId/:token', (req, res) => {
   res.set('X-Frame-Options', 'DENY');
   res.set('Content-Security-Policy', "frame-ancestors 'none'");
   res.set('Cache-Control', 'no-store');
+
+  // Blocked countries (the channel's Settings). The owner is never blocked.
+  if (!ownsChannel(channel, req.session && req.session.account) && countryBlock.isBlocked(req, channel)) {
+    return res.status(403).type('html').send(signedTokens.refusalPage({ message: countryBlock.message(channel), siteUrl: '' }));
+  }
+
   res.type('html').send(withDevBanner(buildPlayerHtml(channel, { watchPage: true })));
 });
 

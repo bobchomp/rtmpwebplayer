@@ -672,6 +672,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
             <h3>Outputs</h3>
             <div class="outputs-panel-header-buttons">
               <button class="secondary" id="website-html-btn">Website HTML</button>
+              <button class="secondary" id="channel-settings-btn">Settings</button>
               <button class="secondary" id="edit-metadata-btn">Edit title &amp; description</button>
               <button class="secondary" id="add-output-btn">+ Add output</button>
             </div>
@@ -899,6 +900,58 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
     </div>
     <div class="modal-actions">
       <button type="button" id="tokens-secret-done-btn">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="channel-settings-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box modal-box-wide channel-settings-box">
+    <h3>Channel settings</h3>
+
+    <section class="settings-section">
+      <h4>Blocked countries</h4>
+      <p class="hint">Viewers in these countries can't watch this channel, on your website or the Public Link. Choosing United Kingdom also blocks the Isle of Man, Jersey and Guernsey. Location comes from the viewer's internet address, so a VPN can get round it.</p>
+      <div class="country-chips" id="settings-country-chips"></div>
+      <select id="settings-country-add" aria-label="Add a country">
+        <option value="">Add a country…</option>
+      </select>
+      <label>Message for blocked viewers
+        <textarea class="prose-textarea" id="settings-country-message" rows="2" maxlength="300"></textarea>
+      </label>
+    </section>
+
+    <section class="settings-section">
+      <h4>Watermarks</h4>
+      <p class="hint" id="settings-watermark-note">Mark the video with each member's viewer ID, so a leaked recording can be traced. Members can't turn them off.</p>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Corner mark</span>
+          <span class="hint">The viewer ID, faint, in the top-right corner.</span>
+        </div>
+        <select id="settings-watermark-strength" aria-label="Corner mark strength">
+          <option value="standard">Standard (9%)</option>
+          <option value="subtle">Subtle (5%)</option>
+        </select>
+        <label class="switch">
+          <input type="checkbox" id="settings-watermark-corner" aria-label="Corner mark">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Invisible code</span>
+          <span class="hint">An invisible pattern read by Signed Tokens → Find the viewer.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-watermark-code" aria-label="Invisible code">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <div class="modal-actions">
+      <button class="secondary" id="channel-settings-cancel-btn">Cancel</button>
+      <button id="channel-settings-save-btn">Save</button>
     </div>
   </div>
 </div>

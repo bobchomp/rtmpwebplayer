@@ -404,6 +404,16 @@
   var websiteHtmlModalBackdrop = document.getElementById('website-html-modal-backdrop');
   var websiteHtmlCloseBtn = document.getElementById('website-html-close-btn');
 
+  var channelSettingsBtn = document.getElementById('channel-settings-btn');
+  var channelSettingsBackdrop = document.getElementById('channel-settings-modal-backdrop');
+  var settingsCountryChips = document.getElementById('settings-country-chips');
+  var settingsCountryAdd = document.getElementById('settings-country-add');
+  var settingsCountryMessage = document.getElementById('settings-country-message');
+  var settingsWatermarkCorner = document.getElementById('settings-watermark-corner');
+  var settingsWatermarkStrength = document.getElementById('settings-watermark-strength');
+  var settingsWatermarkCode = document.getElementById('settings-watermark-code');
+  var currentChannelData = null;
+  var settingsCountries = [];
   var editMetadataBtn = document.getElementById('edit-metadata-btn');
   var metadataModalBackdrop = document.getElementById('metadata-modal-backdrop');
   var metadataTitleInput = document.getElementById('metadata-title-input');
@@ -1594,6 +1604,7 @@
     currentChannelMetadata = { title: channel.title || '', description: channel.description || '' };
 
     var tokensMode = channel.websiteMode === 'tokens';
+    currentChannelData = channel;
     detailWebsiteMode.value = tokensMode ? 'tokens' : 'html';
     detailWebsiteMode.syncAppSelect();
     websiteHtmlBtn.classList.toggle('hidden', tokensMode);
@@ -1845,6 +1856,38 @@
     });
 
 
+    channelSettingsBtn.addEventListener('click', openChannelSettings);
+    document.getElementById('channel-settings-cancel-btn').addEventListener('click', function () {
+      channelSettingsBackdrop.classList.add('hidden');
+    });
+    channelSettingsBackdrop.addEventListener('click', function (e) {
+      if (e.target === channelSettingsBackdrop) channelSettingsBackdrop.classList.add('hidden');
+    });
+    settingsCountryAdd.addEventListener('change', function () {
+      var code = settingsCountryAdd.value;
+      if (code && settingsCountries.indexOf(code) === -1) settingsCountries.push(code);
+      settingsCountryAdd.value = '';
+      settingsCountryAdd.syncAppSelect();
+      renderCountryChips();
+    });
+    document.getElementById('channel-settings-save-btn').addEventListener('click', function () {
+      api('/api/channels/' + currentChannelId + '/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          blockedCountries: settingsCountries,
+          countryMessage: settingsCountryMessage.value,
+          watermarkCorner: settingsWatermarkCorner.checked,
+          watermarkStrength: settingsWatermarkStrength.value,
+          watermarkCode: settingsWatermarkCode.checked,
+        }),
+      })
+        .then(function () {
+          channelSettingsBackdrop.classList.add('hidden');
+          return refreshChannelDetail();
+        })
+        .catch(function (err) { alert(err.message); });
+    });
+
     editMetadataBtn.addEventListener('click', function () {
       metadataTitleInput.value = currentChannelMetadata.title;
       metadataDescriptionInput.value = currentChannelMetadata.description;
@@ -2011,6 +2054,76 @@
       refreshTokensButton();
       route();
     });
+  }
+
+  // ===================== Channel settings =====================
+
+  // Every two-letter region code; names come from the browser.
+  var COUNTRY_CODES = ('AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ ' +
+    'CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR ' +
+    'GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP ' +
+    'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ ' +
+    'NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+    'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ ' +
+    'UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW').split(' ');
+  var regionNames = window.Intl && Intl.DisplayNames ? new Intl.DisplayNames(['en-GB'], { type: 'region' }) : null;
+  function countryName(code) {
+    var name = regionNames ? regionNames.of(code) : code;
+    return code === 'GB' ? 'United Kingdom (with the Isle of Man, Jersey and Guernsey)' : name;
+  }
+  (function fillCountryOptions() {
+    COUNTRY_CODES.map(function (code) { return { code: code, name: countryName(code) }; })
+      .sort(function (a, b) {
+        // The UK first: it's the one most often blocked here.
+        if (a.code === 'GB') return -1;
+        if (b.code === 'GB') return 1;
+        return a.name.localeCompare(b.name);
+      })
+      .forEach(function (c) {
+        var opt = document.createElement('option');
+        opt.value = c.code;
+        opt.textContent = c.name;
+        settingsCountryAdd.appendChild(opt);
+      });
+    enhanceSelect(settingsCountryAdd, { field: true });
+    enhanceSelect(settingsWatermarkStrength);
+  })();
+
+  function renderCountryChips() {
+    settingsCountryChips.innerHTML = '';
+    settingsCountries.forEach(function (code) {
+      var chip = document.createElement('span');
+      chip.className = 'country-chip';
+      chip.appendChild(document.createTextNode(code === 'GB' ? 'United Kingdom (+ IM, JE, GG)' : countryName(code)));
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove ' + countryName(code));
+      remove.textContent = '×';
+      remove.addEventListener('click', function () {
+        settingsCountries = settingsCountries.filter(function (c) { return c !== code; });
+        renderCountryChips();
+      });
+      chip.appendChild(remove);
+      settingsCountryChips.appendChild(chip);
+    });
+  }
+
+  function openChannelSettings() {
+    var c = currentChannelData || {};
+    settingsCountries = (c.blockedCountries || []).slice();
+    renderCountryChips();
+    settingsCountryMessage.value = c.countryMessage || 'This stream isn\'t available in your country.';
+    var tokensMode = c.websiteMode === 'tokens';
+    settingsWatermarkCorner.checked = !!c.watermarkCorner;
+    settingsWatermarkStrength.value = c.watermarkStrength || 'standard';
+    settingsWatermarkStrength.syncAppSelect();
+    settingsWatermarkCode.checked = !!c.watermarkCode;
+    var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
+    watermarkSection.classList.toggle('disabled', !tokensMode);
+    document.getElementById('settings-watermark-note').textContent = tokensMode
+      ? 'Mark the video with each member\'s viewer ID, so a leaked recording can be traced. Members can\'t turn them off.'
+      : 'Only for Signed Tokens channels, which know who each viewer is. Switch Your website to Signed Tokens to use them.';
+    channelSettingsBackdrop.classList.remove('hidden');
   }
 
   // ===================== Signed Tokens =====================
