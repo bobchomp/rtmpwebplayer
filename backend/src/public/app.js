@@ -2086,6 +2086,7 @@
         : '';
 
       tokensDomainsInput.value = s.domains.join(', ');
+      document.getElementById('tokens-domains-warning').classList.toggle('hidden', s.domains.length > 0);
       tokensSiteUrlInput.value = s.siteUrl;
       tokensRefusalInput.value = s.refusalMessage;
     }).catch(function (err) { alert(err.message); });

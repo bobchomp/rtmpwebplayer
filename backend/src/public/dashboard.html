@@ -267,11 +267,14 @@
     <section class="panel tokens-panel">
       <h3>Club site</h3>
       <div class="tokens-settings">
+        <p class="tokens-warning hidden" id="tokens-domains-warning">No domains saved yet, so the player won't appear on any website. Add the club site's domain below and press Save.</p>
         <label>Domains the player may appear on
-          <textarea class="prose-textarea" id="tokens-domains-input" rows="2" placeholder="clubtv.example.com, www.clubtv.example.com"></textarea>
+          <span class="hint">Just the domain, without https://. Separate several with commas.</span>
+          <textarea class="prose-textarea" id="tokens-domains-input" rows="2" placeholder="For example: clubtv.example.com"></textarea>
         </label>
         <label>Club site link
-          <input type="text" id="tokens-site-url-input" placeholder="https://clubtv.example.com">
+          <span class="hint">Where the refusal message's button takes people.</span>
+          <input type="text" id="tokens-site-url-input" placeholder="For example: https://clubtv.example.com">
         </label>
         <label>Message for anyone watching without a valid token
           <textarea class="prose-textarea" id="tokens-refusal-input" rows="2" maxlength="500"></textarea>
