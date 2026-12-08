@@ -704,3 +704,21 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 
 .tokens-previous { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--amber-tint); border: 1px solid #EAD9AE; color: #6B4E14; font-size: 13.5px; }
 .tokens-previous span { flex: 1; min-width: 220px; }
+
+/* Signed Tokens -> Find the viewer */
+.find-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.find-row label { flex: 1 1 160px; }
+.find-drop { position: relative; display: block; border: 1.5px dashed #CFCAC0; border-radius: var(--radius-sm); padding: 22px 16px; text-align: center; color: #5F5C55; cursor: pointer; font-size: 14px; line-height: 1.5; }
+.find-drop:hover, .find-drop.dragging { border-color: #8A8780; background: rgba(0, 0, 0, .02); }
+.find-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.find-tip { margin: -6px 0 0; }
+.find-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.find-thumbs:empty { display: none; }
+.find-thumb { position: relative; width: 128px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; }
+.find-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.find-thumb button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 14px; line-height: 1; }
+.find-thumb small { position: absolute; left: 6px; bottom: 4px; color: #fff; font-size: 11px; text-shadow: 0 0 3px #000; }
+#find-result.found { border-color: #9CC9A8; }
+#find-result-plays table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+#find-result-plays th, #find-result-plays td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--border, #E6E2DA); }
+#find-corner-canvas { display: block; max-width: 100%; border-radius: 6px; background: #000; image-rendering: pixelated; }

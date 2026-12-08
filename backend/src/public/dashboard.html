@@ -41,6 +41,7 @@
         </button>
         <div class="help-menu-panel hidden" id="tokens-menu-panel" role="menu">
           <a href="#/signed-tokens" role="menuitem">Manage</a>
+          <a href="#/signed-tokens/find" role="menuitem">Find the viewer</a>
           <a href="#/signed-tokens/docs" role="menuitem">Documentation</a>
         </div>
       </div>
@@ -299,6 +300,50 @@
     </section>
 
     <p class="hint tokens-docs-pointer">Instructions for the club site's developer are under <b>Signed Tokens → Documentation</b>.</p>
+  </div>
+
+  <div id="tokens-find-view" class="hidden">
+    <p class="info-banner">Found a recording of one of your streams somewhere it shouldn't be? Add some stills from it, and this page works out which member's player it came from. It needs the channel's <b>Invisible code</b> to have been on (the channel's Settings) when it was streamed.</p>
+
+    <section class="panel tokens-panel">
+      <h3>The recording</h3>
+      <div class="tokens-settings">
+        <div class="find-row">
+          <label>Channel
+            <select id="find-channel"></select>
+          </label>
+          <label>Watched from
+            <input type="date" id="find-from">
+          </label>
+          <label>to
+            <input type="date" id="find-to">
+          </label>
+        </div>
+        <label class="find-drop" id="find-drop">
+          <input type="file" id="find-files" accept="image/*,video/*" multiple>
+          <span><b>Add stills or a short clip</b><br>Drop them here, or click to choose. Screenshots from a few different moments work better than one.</span>
+        </label>
+        <p class="hint find-tip">Crop each still to just the video picture first: no website, black bars or other windows around it.</p>
+        <div class="find-thumbs" id="find-thumbs"></div>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="find-status"></span>
+          <button type="button" class="secondary hidden" id="find-clear-btn">Clear</button>
+          <button type="button" id="find-btn" disabled>Find the viewer</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel tokens-panel hidden" id="find-result">
+      <h3 id="find-result-title"></h3>
+      <p class="hint" id="find-result-text"></p>
+      <div id="find-result-plays"></div>
+    </section>
+
+    <section class="panel tokens-panel hidden" id="find-corner">
+      <h3>Corner close-up</h3>
+      <p class="hint">The top-right corner of the first still, with the contrast turned right up. If the channel's corner mark was on, the viewer ID may be readable here.</p>
+      <canvas id="find-corner-canvas"></canvas>
+    </section>
   </div>
 
   <div id="tokens-docs-view" class="hidden">
@@ -1064,6 +1109,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
   <span id="footer-account"></span>
 </footer>
 
+<script src="/watermark-code.js"></script>
 <script src="/app.js"></script>
 <script>
   document.getElementById('copyright-year').textContent = new Date().getFullYear();

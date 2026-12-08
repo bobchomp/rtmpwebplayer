@@ -9,6 +9,7 @@
   var tokensView = document.getElementById('tokens-view');
   var tokensMenu = document.getElementById('tokens-menu');
   var tokensDocsView = document.getElementById('tokens-docs-view');
+  var tokensFindView = document.getElementById('tokens-find-view');
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
@@ -83,6 +84,7 @@
     if (hash === '#/stats') return { view: 'stats' };
     if (hash === '#/signed-tokens') return { view: 'tokens' };
     if (hash === '#/signed-tokens/docs') return { view: 'tokens-docs' };
+    if (hash === '#/signed-tokens/find') return { view: 'tokens-find' };
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
@@ -101,6 +103,7 @@
     statsView.classList.add('hidden');
     tokensView.classList.add('hidden');
     tokensDocsView.classList.add('hidden');
+    tokensFindView.classList.add('hidden');
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
@@ -123,6 +126,10 @@
       document.title = 'Signed Tokens documentation - RTMP Web Player';
       tokensDocsView.classList.remove('hidden');
       loadTokensDocs();
+    } else if (r.view === 'tokens-find') {
+      document.title = 'Find the viewer - RTMP Web Player';
+      tokensFindView.classList.remove('hidden');
+      loadFindViewer();
     } else if (r.view === 'how-it-works') {
       document.title = 'How it works - RTMP Web Player';
       howItWorksView.classList.remove('hidden');
@@ -2218,6 +2225,322 @@
 
   // Fills in this account's own values (player address, channel IDs) so the
   // samples can be copied as they are.
+  // ===================== Signed Tokens: Find the viewer =====================
+  // Reads the invisible code (see /watermark-code.js) from stills of a
+  // recording. The stills stay in the browser: the server only supplies the
+  // channel's viewers and their code numbers.
+
+  var findChannel = document.getElementById('find-channel');
+  var findFrom = document.getElementById('find-from');
+  var findTo = document.getElementById('find-to');
+  var findDrop = document.getElementById('find-drop');
+  var findFiles = document.getElementById('find-files');
+  var findThumbs = document.getElementById('find-thumbs');
+  var findStatus = document.getElementById('find-status');
+  var findBtn = document.getElementById('find-btn');
+  var findClearBtn = document.getElementById('find-clear-btn');
+  var findResult = document.getElementById('find-result');
+  var findResultTitle = document.getElementById('find-result-title');
+  var findResultText = document.getElementById('find-result-text');
+  var findResultPlays = document.getElementById('find-result-plays');
+  var findCorner = document.getElementById('find-corner');
+  var findCornerCanvas = document.getElementById('find-corner-canvas');
+  // Each { canvas (the still, full size), label }.
+  var findStills = [];
+  var findBusy = false;
+  var FIND_CLIP_FRAMES = 12;
+
+  function isoDate(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function loadFindViewer() {
+    if (!findTo.value) {
+      var today = new Date();
+      findTo.value = isoDate(today);
+      findFrom.value = isoDate(new Date(today.getTime() - 13 * 86400000));
+    }
+    return api('/api/account/signed-tokens').then(function (data) {
+      var previous = findChannel.value;
+      findChannel.innerHTML = '';
+      data.channels.forEach(function (c) {
+        var o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.name;
+        findChannel.appendChild(o);
+      });
+      if (previous) findChannel.value = previous;
+      if (!data.channels.length) findStatus.textContent = 'No Signed Tokens channels yet.';
+      updateFindButtons();
+    });
+  }
+
+  function updateFindButtons() {
+    findBtn.disabled = findBusy || !findStills.length || !findChannel.value;
+    findClearBtn.classList.toggle('hidden', !findStills.length || findBusy);
+  }
+
+  function stillCanvas(source, width, height) {
+    var c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    c.getContext('2d').drawImage(source, 0, 0, width, height);
+    return c;
+  }
+
+  function addStill(canvas, label) {
+    findStills.push({ canvas: canvas, label: label });
+    renderFindThumbs();
+  }
+
+  function renderFindThumbs() {
+    findThumbs.innerHTML = '';
+    findStills.forEach(function (still, i) {
+      var box = document.createElement('div');
+      box.className = 'find-thumb';
+      var img = document.createElement('img');
+      img.alt = '';
+      img.src = stillCanvas(still.canvas, 256, Math.round(256 * still.canvas.height / still.canvas.width)).toDataURL('image/jpeg', 0.8);
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'secondary';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', 'Remove this still');
+      remove.addEventListener('click', function () {
+        findStills.splice(i, 1);
+        renderFindThumbs();
+      });
+      var label = document.createElement('small');
+      label.textContent = still.label;
+      box.appendChild(img);
+      box.appendChild(remove);
+      box.appendChild(label);
+      findThumbs.appendChild(box);
+    });
+    updateFindButtons();
+  }
+
+  function addImageFile(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        addStill(stillCanvas(img, img.naturalWidth, img.naturalHeight), file.name);
+        URL.revokeObjectURL(url);
+        resolve(true);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(false); };
+      img.src = url;
+    });
+  }
+
+  // A clip: stills from evenly spaced moments through it.
+  function addVideoFile(file) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(file);
+      var video = document.createElement('video');
+      video.muted = true;
+      video.preload = 'auto';
+      var times = [];
+      var added = 0;
+      function finish(ok) { URL.revokeObjectURL(url); resolve(ok); }
+      function next() {
+        if (!times.length) return finish(added > 0);
+        video.currentTime = times.shift();
+      }
+      video.onloadedmetadata = function () {
+        if (!video.videoWidth || !isFinite(video.duration)) return finish(false);
+        for (var i = 0; i < FIND_CLIP_FRAMES; i++) times.push(video.duration * (0.04 + 0.92 * i / (FIND_CLIP_FRAMES - 1)));
+        next();
+      };
+      video.onseeked = function () {
+        added++;
+        addStill(stillCanvas(video, video.videoWidth, video.videoHeight), file.name + ' ' + Math.floor(video.currentTime / 60) + ':' + String(Math.floor(video.currentTime % 60)).padStart(2, '0'));
+        next();
+      };
+      video.onerror = function () { finish(false); };
+      video.src = url;
+    });
+  }
+
+  function addFindFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    if (!list.length) return;
+    findStatus.textContent = 'Adding…';
+    var failed = 0;
+    list.reduce(function (chain, file) {
+      return chain.then(function () {
+        var adding = /^video\//.test(file.type) ? addVideoFile(file) : addImageFile(file);
+        return adding.then(function (ok) { if (!ok) failed++; });
+      });
+    }, Promise.resolve()).then(function () {
+      findStatus.textContent = failed ? failed + ' file' + (failed === 1 ? '' : 's') + " couldn't be opened here." : '';
+    });
+  }
+
+  findFiles.addEventListener('change', function () {
+    addFindFiles(findFiles.files);
+    findFiles.value = '';
+  });
+  ['dragenter', 'dragover'].forEach(function (type) {
+    findDrop.addEventListener(type, function (e) { e.preventDefault(); findDrop.classList.add('dragging'); });
+  });
+  ['dragleave', 'drop'].forEach(function (type) {
+    findDrop.addEventListener(type, function () { findDrop.classList.remove('dragging'); });
+  });
+  findDrop.addEventListener('drop', function (e) {
+    e.preventDefault();
+    addFindFiles(e.dataTransfer && e.dataTransfer.files);
+  });
+  findChannel.addEventListener('change', updateFindButtons);
+  findClearBtn.addEventListener('click', function () {
+    findStills = [];
+    renderFindThumbs();
+    findResult.classList.add('hidden');
+    findCorner.classList.add('hidden');
+    findStatus.textContent = '';
+  });
+
+  // The top-right corner of a still, enlarged, with fine detail boosted, so
+  // a faint corner mark shows up.
+  function drawCornerCloseUp(source) {
+    var sw = Math.round(source.width * 0.3);
+    var sh = Math.round(source.height * 0.14);
+    var scale = Math.max(1, Math.min(4, 720 / sw));
+    var w = Math.round(sw * scale);
+    var h = Math.round(sh * scale);
+    findCornerCanvas.width = w;
+    findCornerCanvas.height = h;
+    var x = findCornerCanvas.getContext('2d');
+    x.drawImage(source, source.width - sw, 0, sw, sh, 0, 0, w, h);
+    var img = x.getImageData(0, 0, w, h);
+    var luma = RWPWatermark.lumaFrom(img).luma;
+    // Local average by a running box, radius about the height of a letter.
+    var r = Math.max(2, Math.round(h * 0.12));
+    var blur = new Float32Array(w * h);
+    var tmp = new Float32Array(w * h);
+    var i, j, s;
+    for (j = 0; j < h; j++) {
+      s = 0;
+      for (i = -r; i <= r; i++) s += luma[j * w + Math.min(w - 1, Math.max(0, i))];
+      for (i = 0; i < w; i++) {
+        tmp[j * w + i] = s / (2 * r + 1);
+        s += luma[j * w + Math.min(w - 1, i + r + 1)] - luma[j * w + Math.max(0, i - r)];
+      }
+    }
+    for (i = 0; i < w; i++) {
+      s = 0;
+      for (j = -r; j <= r; j++) s += tmp[Math.min(h - 1, Math.max(0, j)) * w + i];
+      for (j = 0; j < h; j++) {
+        blur[j * w + i] = s / (2 * r + 1);
+        s += tmp[Math.min(h - 1, j + r + 1) * w + i] - tmp[Math.max(0, j - r) * w + i];
+      }
+    }
+    for (var k = 0; k < luma.length; k++) {
+      var v = Math.max(0, Math.min(255, 128 + (luma[k] - blur[k]) * 5));
+      img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
+      img.data[k * 4 + 3] = 255;
+    }
+    x.putImageData(img, 0, 0);
+    findCorner.classList.remove('hidden');
+  }
+
+  function readStill(canvas) {
+    var w = Math.min(RWPWatermark.READ_WIDTH, canvas.width);
+    var h = Math.round(w * canvas.height / canvas.width);
+    return RWPWatermark.lumaFrom(stillCanvas(canvas, w, h).getContext('2d').getImageData(0, 0, w, h));
+  }
+
+  function formatWhen(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' +
+      d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function showFindResult(found, title, text, viewer) {
+    findResult.classList.remove('hidden');
+    findResult.classList.toggle('found', found);
+    findResultTitle.textContent = title;
+    findResultText.textContent = text;
+    findResultPlays.innerHTML = '';
+    if (!viewer) return;
+    var table = document.createElement('table');
+    var head = document.createElement('tr');
+    ['Match', 'Started watching', 'Last seen', 'Where', 'Device'].forEach(function (t) {
+      var th = document.createElement('th');
+      th.textContent = t;
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+    viewer.plays.forEach(function (p) {
+      var tr = document.createElement('tr');
+      [p.match, formatWhen(p.firstPlayAt), formatWhen(p.latestPlayAt), [p.city, p.country].filter(Boolean).join(', '), p.type].forEach(function (t) {
+        var td = document.createElement('td');
+        td.textContent = t || '';
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+    findResultPlays.appendChild(table);
+  }
+
+  findBtn.addEventListener('click', function () {
+    if (findBusy || !findStills.length) return;
+    findBusy = true;
+    updateFindButtons();
+    findResult.classList.add('hidden');
+    findStatus.textContent = 'Getting the viewers…';
+    drawCornerCloseUp(findStills[0].canvas);
+    var to = findTo.value ? new Date(findTo.value + 'T23:59:59').toISOString() : '';
+    var from = findFrom.value ? new Date(findFrom.value + 'T00:00:00').toISOString() : '';
+    api('/api/account/signed-tokens/viewers?channelId=' + encodeURIComponent(findChannel.value) +
+      '&from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to)).then(function (data) {
+      var viewers = data.viewers;
+      if (!viewers.length) {
+        findBusy = false;
+        updateFindButtons();
+        findStatus.textContent = '';
+        showFindResult(false, 'Nobody watched in those dates', 'No Signed Tokens viewers watched this channel between those dates. Check the channel and the dates.');
+        return;
+      }
+      findStatus.textContent = 'Reading the stills…';
+      // Let the status show before the heavy work.
+      setTimeout(function () {
+        var prepared = RWPWatermark.prepare(findStills.map(function (s) { return readStill(s.canvas); }));
+        var scores = [];
+        var at = 0;
+        // In batches, so the page stays responsive with thousands of viewers.
+        (function batch() {
+          var end = Math.min(viewers.length, at + 150);
+          for (; at < end; at++) scores.push({ viewer: viewers[at], score: RWPWatermark.score(prepared, viewers[at].code) });
+          if (at < viewers.length) {
+            findStatus.textContent = 'Checking viewers… ' + at + ' of ' + viewers.length;
+            return setTimeout(batch, 0);
+          }
+          scores.sort(function (a, b) { return b.score - a.score; });
+          var best = scores[0];
+          var second = scores[1] ? scores[1].score : 0;
+          var strength = 'Match strength ' + best.score.toFixed(1) + (scores[1] ? ' (the next closest viewer: ' + second.toFixed(1) + ')' : '') + '. Chance alone rarely goes above 4.5.';
+          findBusy = false;
+          updateFindButtons();
+          findStatus.textContent = 'Checked ' + viewers.length + ' viewer' + (viewers.length === 1 ? '' : 's') + '.';
+          if (best.score >= 7 && best.score - second >= 2.5) {
+            showFindResult(true, 'Viewer ' + best.viewer.viewerId, 'This recording came from their player. ' + strength, best.viewer);
+          } else if (best.score >= 5.5 && best.score - second >= 1.5) {
+            showFindResult(true, 'Probably viewer ' + best.viewer.viewerId, 'A likely match, but not a certain one. Add more stills from other moments in the recording to make sure. ' + strength, best.viewer);
+          } else {
+            showFindResult(false, 'No viewer found',
+              "None of this channel's viewers in those dates matched. Possible reasons: the channel's Invisible code was off when it was streamed; the dates or channel are wrong; the stills include more than the video picture (crop them); or the recording is too blurry. More stills from different moments can help. " + strength);
+          }
+        })();
+      }, 30);
+    }).catch(function (err) {
+      findBusy = false;
+      updateFindButtons();
+      findStatus.textContent = (err && err.message) || 'Something went wrong.';
+    });
+  });
+
   function loadTokensDocs() {
     var base = embedOrigin();
     return api('/api/account/signed-tokens').then(function (data) {

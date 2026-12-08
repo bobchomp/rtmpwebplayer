@@ -48,7 +48,10 @@ router.get('/:channelId', (req, res) => {
     const corner = channel.watermarkCorner
       ? { text: check.claims.sub, opacity: channel.watermarkStrength === 'subtle' ? 0.05 : 0.09 }
       : null;
-    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner } }));
+    // The invisible code: a faint pattern unique to this member, read back
+    // by Signed Tokens -> Find the viewer.
+    const code = channel.watermarkCode ? signedTokens.watermarkCode(channel.owner, channel.id, check.claims.sub) : null;
+    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner, code } }));
   }
 
   // This page is meant to live inside an iframe on an approved site, not to

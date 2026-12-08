@@ -281,6 +281,41 @@
     document.getElementById('wrap').appendChild(cornerMark);
   }
 
+  // Signed Tokens: the invisible code, when the channel has it on - this
+  // member's own faint pattern (see /watermark-code.js), laid exactly over
+  // the picture so it's in any recording of it.
+  if (access && access.code) {
+    var codeScript = document.createElement('script');
+    codeScript.src = '/watermark-code.js';
+    codeScript.onload = function () {
+      var codeLayer = window.RWPWatermark.overlayCanvas(access.code);
+      codeLayer.id = 'code-mark';
+      codeLayer.setAttribute('aria-hidden', 'true');
+      codeLayer.style.cssText = 'position:absolute;z-index:1;pointer-events:none;';
+      var codeVideo = document.getElementById('video');
+      var codeWrap = document.getElementById('wrap');
+      function placeCode() {
+        // Where the picture actually is inside the player (it's letterboxed
+        // when its shape differs from the player's).
+        var w = codeWrap.clientWidth, h = codeWrap.clientHeight;
+        var vw = codeVideo.videoWidth || 16, vh = codeVideo.videoHeight || 9;
+        var scale = Math.min(w / vw, h / vh);
+        var pw = vw * scale, ph = vh * scale;
+        codeLayer.style.left = ((w - pw) / 2) + 'px';
+        codeLayer.style.top = ((h - ph) / 2) + 'px';
+        codeLayer.style.width = pw + 'px';
+        codeLayer.style.height = ph + 'px';
+      }
+      codeWrap.appendChild(codeLayer);
+      placeCode();
+      window.addEventListener('resize', placeCode);
+      codeVideo.addEventListener('loadedmetadata', placeCode);
+      codeVideo.addEventListener('resize', placeCode);
+      document.addEventListener('fullscreenchange', placeCode);
+    };
+    document.head.appendChild(codeScript);
+  }
+
   function withAccess(url) {
     if (!access) return url;
     return url + (url.indexOf('?') === -1 ? '?' : '&') +

@@ -6,6 +6,7 @@ const signedTokens = require('../signedTokens');
 const { readDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const { currentAccount } = require('../accounts');
+const plays = require('../plays');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -55,6 +56,30 @@ router.delete('/secret', (req, res) => {
   const result = signedTokens.deleteSecret(currentAccount(req));
   if (result.error) return res.status(409).json({ error: result.error });
   res.status(204).end();
+});
+
+// Find the viewer: everyone who watched a channel in a date range, with
+// their invisible code number. The page scores each one against the stills
+// itself, so the stills never leave the browser.
+router.get('/viewers', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const account = currentAccount(req);
+  const channel = readDb().channels[req.query.channelId];
+  if (!channel || channel.owner !== account) return res.status(404).json({ error: 'Channel not found' });
+  const key = signedTokens.watermarkKey(account);
+  const byViewer = new Map();
+  plays.listPlays({ owner: account, channelId: channel.id, from: req.query.from || undefined, to: req.query.to || undefined })
+    .filter((p) => p.viewerId)
+    .forEach((p) => {
+      if (!byViewer.has(p.viewerId)) {
+        byViewer.set(p.viewerId, { viewerId: p.viewerId, code: signedTokens.watermarkCode(account, channel.id, p.viewerId, key), plays: [] });
+      }
+      byViewer.get(p.viewerId).plays.push({
+        match: p.matchTitle || '', firstPlayAt: p.firstPlayAt, latestPlayAt: p.latestPlayAt,
+        city: p.city || '', country: p.country || '', type: p.type || '',
+      });
+    });
+  res.json({ viewers: Array.from(byViewer.values()) });
 });
 
 module.exports = router;

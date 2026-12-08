@@ -258,6 +258,31 @@ function segmentCodeMatches(channel, code) {
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
+// ---- Invisible watermark code ----
+//
+// Each member's code number for a channel (see public/watermark-code.js).
+// Worked out from a random key kept with the account's settings, so the
+// same member always gets the same pattern on that channel, nobody can work
+// out anyone else's, and Find the viewer can list every candidate from the
+// Stats rows without anything else being stored.
+
+function watermarkKey(account) {
+  const db = readDb();
+  const current = rawSettings(db, account);
+  if (current.watermarkKey) return current.watermarkKey;
+  const key = crypto.randomBytes(32).toString('base64url');
+  db.tokenSettings = db.tokenSettings || {};
+  db.tokenSettings[account] = Object.assign({}, current, { watermarkKey: key });
+  writeDb(db);
+  return key;
+}
+
+// A whole number from 1 to 2^31 - 1.
+function watermarkCode(account, channelId, viewerId, key = watermarkKey(account)) {
+  const n = crypto.createHmac('sha256', key).update(`watermark|${channelId}|${viewerId}`).digest().readUInt32BE(0) & 0x7fffffff;
+  return n || 1;
+}
+
 // ---- What a refused viewer is told ----
 
 function escapeHtml(text) {
@@ -315,6 +340,8 @@ module.exports = {
   viewerAccess,
   segmentCode,
   segmentCodeMatches,
+  watermarkKey,
+  watermarkCode,
   refusal,
   refusalPage,
   frameAncestorsFor,
