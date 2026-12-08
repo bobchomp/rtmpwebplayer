@@ -43,7 +43,12 @@ router.get('/:channelId', (req, res) => {
     }
     // This device becomes the member's current one (newest device wins).
     const sid = signedTokens.startSession(channel, check.claims);
-    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid } }));
+    // Watermarks (the channel's Settings): the corner mark shows this
+    // member's viewer ID, faint, in the top-right corner.
+    const corner = channel.watermarkCorner
+      ? { text: check.claims.sub, opacity: channel.watermarkStrength === 'subtle' ? 0.05 : 0.09 }
+      : null;
+    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner } }));
   }
 
   // This page is meant to live inside an iframe on an approved site, not to

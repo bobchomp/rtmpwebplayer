@@ -28,6 +28,13 @@
     border-radius: 8px; border: none; background: #fff; color: #0E0F11; cursor: pointer; text-decoration: none;
   }
   #access-overlay [hidden] { display: none; }
+  /* Signed Tokens watermark: the member's viewer ID, faint, top right. In
+     #wrap, so it's in full screen and in any screen recording. */
+  #corner-mark {
+    position: absolute; top: 2.2%; right: 2.4%; z-index: 5; pointer-events: none;
+    font: 600 clamp(11px, 1.45vw, 26px)/1 ui-monospace, Menlo, Consolas, monospace;
+    letter-spacing: .03em; color: #fff; text-shadow: 0 0 1px #000; user-select: none;
+  }
   #trouble-label {
     position: absolute; top: calc(50% + 56px); left: 50%; transform: translateX(-50%);
     z-index: 3; color: #fff; pointer-events: none; text-align: center; max-width: 90%;
@@ -263,6 +270,16 @@
   // Signed Tokens: { token, sid } for this viewer, sent with the status
   // check and the playlist (null for an ordinary player).
   var access = __ACCESS_JSON__;
+
+  // Signed Tokens: the corner watermark, when the channel has it on.
+  if (access && access.corner) {
+    var cornerMark = document.createElement('div');
+    cornerMark.id = 'corner-mark';
+    cornerMark.setAttribute('aria-hidden', 'true');
+    cornerMark.textContent = access.corner.text;
+    cornerMark.style.opacity = String(access.corner.opacity);
+    document.getElementById('wrap').appendChild(cornerMark);
+  }
 
   function withAccess(url) {
     if (!access) return url;
