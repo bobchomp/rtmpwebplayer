@@ -36,6 +36,9 @@ if (!SESSION_SECRET || SESSION_SECRET === 'change-me') {
   process.exit(1);
 }
 
+// Encrypts credentials an older version left unencrypted in db.json.
+require('./db').encryptStoredCredentials();
+
 const app = express();
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
