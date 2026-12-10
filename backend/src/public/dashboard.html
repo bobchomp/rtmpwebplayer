@@ -408,7 +408,7 @@
         <table class="tokens-fields">
           <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead>
           <tbody>
-            <tr><td><code>sub</code></td><td>string</td><td>Yes</td><td>The club's ID for the member, 1 to 100 characters. Use a member number or account ID, never a name or email. Shown as <b>Viewer ID</b> in Stats, and used for the one-device rule.</td></tr>
+            <tr><td><code>sub</code></td><td>string</td><td>Yes</td><td>The club's ID for the member, 1 to 100 characters. Use a member number or account ID, never a name or email. Shown as <b>Viewer ID</b> in Stats, used for the one-device rule, and shown faintly on the video when the channel's corner mark is on.</td></tr>
             <tr><td><code>ch</code></td><td>string</td><td>Yes</td><td>The channel ID. Must match the channel in the player link.</td></tr>
             <tr><td><code>exp</code></td><td>number</td><td>Yes</td><td>When the token stops working, in Unix seconds (seconds since 1 January 1970, UTC).</td></tr>
             <tr><td><code>iat</code></td><td>number</td><td>No</td><td>When the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
@@ -567,7 +567,8 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
           <li>Anyone with the secret can make tokens. Keep it only in the club site's server settings, never in a web page, browser code, an app or a public repository.</li>
           <li>To change it, use <b>Make a new secret</b> under Manage and give the new one to the club site. The old one keeps working for 24 hours so nobody watching is cut off. If the old one may have leaked, press <b>Stop the old secret now</b> once the club site has the new one. Deleting the secret is turned off while a Signed Tokens channel is live or starting.</li>
           <li>Tokens end up in browser history and server logs, which is why they're capped at 12 hours and tied to one channel.</li>
-          <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports.</li>
+          <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports, and on screen if the channel's corner mark is on, where anyone in the room or in a recording can see it.</li>
+          <li>If a channel uses the corner mark or invisible code, say so in what the club tells members (its privacy notice or terms): that the video is marked with their member number, and that a leaked recording can be traced to their account. The club is responsible for its members' data, so this is the club's to tell them, before they watch.</li>
           <li>The stream's video pieces are locked to each broadcast, and the playlist to a valid token and device, so a copied stream address stops working.</li>
         </ul>
       </section>
