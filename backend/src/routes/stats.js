@@ -66,7 +66,8 @@ function withDisplayFields(rows) {
     platformLabel: PLATFORM_LABELS[p.platform] || p.platform,
     views: p.views != null ? p.views : (p.platform === 'website' ? 1 : null),
     type: p.type || 'Various',
-    ip: p.ip || 'Various',
+    // Website rows lose their IP after 13 months (see plays.js).
+    ip: p.ip || (p.platform === 'website' ? 'Deleted' : 'Various'),
   }));
 }
 
