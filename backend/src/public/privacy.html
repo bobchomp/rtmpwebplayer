@@ -81,6 +81,9 @@
 <h2>Information we collect from administrators</h2>
 <ul>
   <li>Administrators sign in through our login provider, Auth0, which confirms who they are and tells us their email address. We use that address only to check they're authorised, and to keep each administrator's channels and data separate from everyone else's. We never see or store their password.</li>
+  <li>Each administrator's account holds their email address, name and organisation, which features it can use, and any notes the site's admins keep about it. The site's admins set these up in an admin panel, and can create the administrator's login (with a password, or a link to choose their own) and confirm their email address.</li>
+  <li>We keep a record of sign-ins (including refused attempts, with the email address used and the reason), and of changes the site's admins make to accounts, to keep accounts secure and to show who changed what.</li>
+  <li>To help with a problem, a site admin can view an administrator's dashboard as they see it. This is recorded in the same log.</li>
   <li>If an administrator chooses to connect a YouTube channel, we store an access credential issued by Google and the name of that YouTube channel. See "How we use Google user data" below.</li>
   <li>If an administrator chooses to connect a Facebook Page, we store an access credential issued by Facebook for that Page, and the Page's name and ID. We use it only to create a live video on that Page each time they go live, set and update its title and description, end it when they stop, and read how many people watched it, for the administrator's own stats page. We don't read or change anything else on the Page or their Facebook account. See <a href="/data-deletion.html">Deleting your data</a> for how to remove it.</li>
 </ul>
@@ -102,7 +105,7 @@
 <ul>
   <li><b>Viewer statistics</b> (IP address, approximate location, device type and watch times): the organisation's legitimate interests in knowing how many people watch its streams, roughly where from and on what kind of device, so they can be planned and improved. These have been weighed against viewers' interests: the information is limited, isn't used for advertising, and IP addresses are shortened and then deleted (see Data retention).</li>
   <li><b>Administrator sign-in, channels and connected YouTube or Facebook accounts</b>: to provide the service the administrator has asked for (performance of a contract).</li>
-  <li><b>Keeping the Site secure</b> and preventing misuse: our legitimate interests.</li>
+  <li><b>Keeping the Site secure</b> and preventing misuse, including the record of sign-ins and account changes: our legitimate interests.</li>
   <li><b>Members-only streams:</b> the organisation's own privacy notice explains its lawful basis, usually its contract with you as a member or its legitimate interests in protecting its streams.</li>
 </ul>
 
@@ -112,7 +115,7 @@
 <h2>Who we share information with</h2>
 <ul>
   <li>Cloudflare, which delivers the Site to visitors.</li>
-  <li>Auth0, which handles administrator sign-in. Viewers never deal with it.</li>
+  <li>Auth0, which handles administrator sign-in, holds their login, and can email them a link to set their password. Viewers never deal with it.</li>
   <li>Google (YouTube), only for administrators who connect a YouTube channel, to publish their streams there. Nothing about viewers is sent to Google.</li>
   <li>Meta (Facebook), only for administrators who connect a Facebook Page, to publish their streams there. Nothing about viewers is sent to Meta.</li>
   <li>Google (Gmail), which holds emails sent to us, such as requests about your information or complaints.</li>
@@ -125,6 +128,7 @@
   <li>A viewer's IP address is shortened after 30 days (for example, 81.2.69.142 becomes 81.2.69.0, which no longer points to a single connection), and deleted altogether after 13 months.</li>
   <li>Other viewer details (approximate location, device type and watch times, and for members-only streams your member number and the match) are kept for the organisation's own reporting until an administrator deletes them.</li>
   <li>An administrator's sign-in lasts up to 7 days. A connected YouTube or Facebook credential is kept until the administrator disconnects it (see <a href="/data-deletion.html">Deleting your data</a>).</li>
+  <li>An administrator's account details are kept while the account exists, and deleted with it. The record of sign-ins and account changes is kept for 12 months, then deleted.</li>
 </ul>
 
 <h2>Security</h2>
