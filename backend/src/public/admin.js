@@ -2,7 +2,7 @@
 // the API (routes/admin.js) checks that on every request.
 (function () {
   var FEATURE_LABELS = { youtube: 'YouTube', facebook: 'Facebook', publicLink: 'Public Link', signedTokens: 'Signed Tokens' };
-  var state = { users: [], orgs: [], editing: null };
+  var state = { users: [], orgs: [], editing: null, auth0: false };
 
   function api(url, opts) {
     opts = opts || {};
@@ -50,6 +50,7 @@
     return api('/api/admin/users').then(function (data) {
       state.users = data.users;
       state.orgs = data.orgs;
+      state.auth0 = !!data.auth0;
       renderUsers();
     });
   }
@@ -102,6 +103,113 @@
     save: document.getElementById('user-save-btn'),
   };
   var featureBoxes = Array.prototype.slice.call(form.querySelectorAll('[data-feature]'));
+  var loginAdd = document.getElementById('user-login-add');
+  var loginEdit = document.getElementById('user-login-edit');
+  var loginStatus = document.getElementById('user-login-status');
+  var loginActions = document.getElementById('user-login-actions');
+  var linkBox = document.getElementById('user-link');
+  var linkValue = document.getElementById('user-link-value');
+  var passwordInput = document.getElementById('user-password');
+  var newPassRow = document.getElementById('user-newpass-row');
+  var newPassInput = document.getElementById('user-newpass');
+
+  function loginMode() {
+    var checked = form.querySelector('input[name="login-mode"]:checked');
+    return checked ? checked.value : 'link';
+  }
+  function syncLoginMode() {
+    var link = loginMode() === 'link';
+    document.getElementById('user-password-row').classList.toggle('hidden', link);
+    document.getElementById('user-email-it-row').classList.toggle('hidden', !link);
+    if (!link) passwordInput.focus();
+  }
+  form.querySelectorAll('input[name="login-mode"]').forEach(function (r) { r.addEventListener('change', syncLoginMode); });
+  document.getElementById('user-password-show').addEventListener('click', function () {
+    var show = passwordInput.type === 'password';
+    passwordInput.type = show ? 'text' : 'password';
+    this.textContent = show ? 'Hide' : 'Show';
+  });
+
+  function showLink(url) {
+    linkValue.value = url;
+    linkBox.classList.remove('hidden');
+  }
+  document.getElementById('user-link-copy').addEventListener('click', function () {
+    var btn = this;
+    linkValue.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(linkValue.value) : Promise.reject()).then(function () {
+      btn.textContent = 'Copied!';
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    }).catch(function () { document.execCommand && document.execCommand('copy'); });
+  });
+
+  function showError(message) {
+    f.error.textContent = message;
+    f.error.classList.remove('hidden');
+  }
+
+  function actionButton(label, onClick, primary) {
+    var b = el('button', primary ? '' : 'secondary', label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    loginActions.appendChild(b);
+    return b;
+  }
+
+  function loginAction(u, body) {
+    f.error.classList.add('hidden');
+    loginActions.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+    return api('/api/admin/users/' + encodeURIComponent(u.id) + '/login', { method: 'POST', body: JSON.stringify(body) })
+      .then(function (login) {
+        renderLogin(u, login);
+        if (login.link) showLink(login.link);
+        return login;
+      })
+      .catch(function (err) { showError(err.message); loadLogin(u); });
+  }
+
+  function renderLogin(u, login) {
+    loginActions.innerHTML = '';
+    newPassRow.classList.add('hidden');
+    if (!login.configured) {
+      loginStatus.textContent = 'The admin panel isn\'t connected to Auth0 yet.';
+      return;
+    }
+    if (!login.exists) {
+      loginStatus.textContent = 'No login yet: they can\'t sign in until they have one.';
+      actionButton('Make a login and a link', function () { loginAction(u, { action: 'create' }); }, true);
+      return;
+    }
+    loginStatus.innerHTML = '';
+    loginStatus.appendChild(document.createTextNode(login.emailVerified ? '' : 'Email not verified, so they can\'t sign in yet. '));
+    if (login.emailVerified) loginStatus.appendChild(el('span', 'user-check', 'Email verified. '));
+    loginStatus.appendChild(document.createTextNode(login.lastLogin ? 'Last signed in to Auth0 ' + when(login.lastLogin) + '.' : 'Never signed in.'));
+    if (!login.emailVerified) actionButton('Mark email verified', function () { loginAction(u, { action: 'verify' }); }, true);
+    actionButton('Make a set-password link', function () { loginAction(u, { action: 'link' }); });
+    actionButton('Email them a link', function () {
+      loginAction(u, { action: 'email-link' }).then(function (r) { if (r) loginStatus.appendChild(el('span', 'user-check', ' Email sent.')); });
+    });
+    actionButton('Set a password', function () {
+      newPassRow.classList.remove('hidden');
+      newPassInput.value = '';
+      newPassInput.focus();
+    });
+  }
+
+  function loadLogin(u) {
+    loginStatus.textContent = 'Checking…';
+    loginActions.innerHTML = '';
+    return api('/api/admin/users/' + encodeURIComponent(u.id) + '/login')
+      .then(function (login) { if (state.editing === u) renderLogin(u, login); })
+      .catch(function (err) { loginStatus.textContent = err.message; });
+  }
+
+  document.getElementById('user-newpass-save').addEventListener('click', function () {
+    if (!state.editing) return;
+    loginAction(state.editing, { action: 'password', password: newPassInput.value }).then(function (r) {
+      if (r) loginStatus.appendChild(el('span', 'user-check', ' Password saved.'));
+    });
+  });
 
   function setFeatures(features) {
     featureBoxes.forEach(function (b) { b.checked = !!features[b.dataset.feature]; });
@@ -137,11 +245,14 @@
 
   function openModal() {
     f.error.classList.add('hidden');
+    linkBox.classList.add('hidden');
     backdrop.classList.remove('hidden');
     f.email.focus();
   }
   function closeModal() {
     backdrop.classList.add('hidden');
+    document.getElementById('user-cancel-btn').textContent = 'Cancel';
+    linkBox.classList.add('hidden');
     state.editing = null;
   }
 
@@ -153,8 +264,15 @@
     fillOrgChoice();
     document.getElementById('user-org-choice-label').classList.remove('hidden');
     document.getElementById('user-enabled-row').classList.add('hidden');
-    document.getElementById('user-add-note').classList.remove('hidden');
     document.getElementById('user-meta').classList.add('hidden');
+    loginAdd.classList.toggle('hidden', !state.auth0);
+    document.getElementById('user-no-auth0').classList.toggle('hidden', state.auth0);
+    loginEdit.classList.add('hidden');
+    passwordInput.type = 'password';
+    document.getElementById('user-password-show').textContent = 'Show';
+    syncLoginMode();
+    form.querySelectorAll('input, select, textarea').forEach(function (i) { i.disabled = false; });
+    f.save.classList.remove('hidden');
     setFeatures({ youtube: true, facebook: true, publicLink: true, signedTokens: false });
     syncOrgChoice();
     openModal();
@@ -162,6 +280,7 @@
 
   function openUser(u) {
     state.editing = u;
+    form.querySelectorAll('input, select, textarea').forEach(function (i) { i.disabled = false; });
     document.getElementById('user-modal-title').textContent = u.name || u.email;
     f.save.textContent = 'Save';
     f.email.value = u.email;
@@ -176,7 +295,11 @@
     setFeatures(u.org.features);
     document.getElementById('user-org-choice-label').classList.add('hidden');
     document.getElementById('user-enabled-row').classList.remove('hidden');
-    document.getElementById('user-add-note').classList.add('hidden');
+    loginAdd.classList.add('hidden');
+    document.getElementById('user-no-auth0').classList.add('hidden');
+    loginEdit.classList.remove('hidden');
+    f.save.classList.remove('hidden');
+    loadLogin(u);
     var meta = document.getElementById('user-meta');
     meta.textContent = 'Added ' + when(u.createdAt) + '. Last signed in: ' + when(u.lastSignInAt) + '. ' +
       u.channelCount + (u.channelCount === 1 ? ' channel.' : ' channels.');
@@ -202,17 +325,38 @@
       body.orgName = f.orgName.value;
       body.features = readFeatures();
       if (!editing.isSiteAdmin) body.disabled = !f.enabled.checked;
-    } else if (f.orgChoice.value) {
-      body.orgId = f.orgChoice.value;
     } else {
-      body.orgName = f.orgName.value;
-      body.features = readFeatures();
+      if (f.orgChoice.value) {
+        body.orgId = f.orgChoice.value;
+      } else {
+        body.orgName = f.orgName.value;
+        body.features = readFeatures();
+      }
+      if (state.auth0) {
+        body.login = {
+          mode: loginMode(),
+          password: loginMode() === 'password' ? passwordInput.value : undefined,
+          verified: document.getElementById('user-verified').checked,
+          emailIt: loginMode() === 'link' && document.getElementById('user-email-it').checked,
+        };
+      }
     }
     f.save.disabled = true;
     api(editing ? '/api/admin/users/' + encodeURIComponent(editing.id) : '/api/admin/users', {
       method: editing ? 'PATCH' : 'POST',
       body: JSON.stringify(body),
-    }).then(function () {
+    }).then(function (data) {
+      // A new user with a link: keep the window open to show it.
+      if (!editing && data.link) {
+        state.editing = null;
+        loadUsers();
+        form.querySelectorAll('input, select, textarea').forEach(function (i) { if (i !== linkValue) i.disabled = true; });
+        loginAdd.classList.add('hidden');
+        f.save.classList.add('hidden');
+        document.getElementById('user-cancel-btn').textContent = 'Done';
+        showLink(data.link);
+        return;
+      }
       closeModal();
       return loadUsers();
     }).catch(function (err) {

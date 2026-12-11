@@ -103,8 +103,38 @@
       <textarea id="user-notes" rows="3" maxlength="2000"></textarea>
     </label>
 
+    <div class="user-login" id="user-login-add">
+      <h4 class="user-form-heading">Login</h4>
+      <label class="user-radio"><input type="radio" name="login-mode" value="link" checked> <span><b>Send them a link</b> They choose their own password. The link works for 7 days.</span></label>
+      <label class="user-radio user-radio-sub" id="user-email-it-row"><input type="checkbox" id="user-email-it"> <span>Also have Auth0 email it to them (can land in spam)</span></label>
+      <label class="user-radio"><input type="radio" name="login-mode" value="password"> <span><b>Set a password now</b> Tell them it yourself.</span></label>
+      <div class="user-password-row hidden" id="user-password-row">
+        <input type="password" id="user-password" autocomplete="new-password" aria-label="Password" placeholder="Password">
+        <button type="button" class="secondary" id="user-password-show">Show</button>
+      </div>
+      <label class="user-radio"><input type="checkbox" id="user-verified" checked> <span>Mark their email as verified</span></label>
+    </div>
+    <p class="hint hidden" id="user-no-auth0">The admin panel isn't connected to Auth0 yet, so they'll need to sign up on the login page with this email.</p>
+
+    <div class="user-login hidden" id="user-login-edit">
+      <h4 class="user-form-heading">Login</h4>
+      <p class="hint" id="user-login-status">Checking…</p>
+      <div class="user-login-actions" id="user-login-actions"></div>
+      <div class="user-password-row hidden" id="user-newpass-row">
+        <input type="password" id="user-newpass" autocomplete="new-password" aria-label="New password" placeholder="New password">
+        <button type="button" id="user-newpass-save">Save password</button>
+      </div>
+    </div>
+
+    <div class="user-link hidden" id="user-link">
+      <p><b>Send them this link</b> to choose their password. It works for 7 days.</p>
+      <div class="user-password-row">
+        <input type="text" id="user-link-value" readonly aria-label="Set-password link">
+        <button type="button" id="user-link-copy">Copy</button>
+      </div>
+    </div>
+
     <p class="user-form-error hidden" id="user-form-error" role="alert"></p>
-    <p class="hint" id="user-add-note">They sign in with this email. Creating their login and sending them a link from here comes in the next step; until then they sign up on the login page with this email.</p>
     <p class="hint hidden" id="user-meta"></p>
 
     <div class="modal-actions">

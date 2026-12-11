@@ -69,8 +69,12 @@ router.get('/callback', async (req, res) => {
     // email/password connection lets someone sign up claiming any email
     // address before proving they control it - without this check, an
     // attacker could self-register with a user's address and log straight in.
-    if (!userInfo.email_verified || !gotEmail) {
-      return refuse('Email not verified', 'That account doesn\'t have access to this dashboard.');
+    if (!gotEmail) return refuse('No email', 'That account doesn\'t have access to this dashboard.');
+    if (!userInfo.email_verified) {
+      // Only someone already on the user list is told why.
+      return users.findUserByEmail(readDb(), gotEmail)
+        ? refuse('Email not verified', 'Your email address hasn\'t been verified yet. Use the link you were sent, or ask the site\'s admin to verify it.')
+        : refuse('Email not verified', 'That account doesn\'t have access to this dashboard.');
     }
     const siteAdmin = users.isSiteAdmin(gotEmail);
     let user = users.findUserByEmail(readDb(), gotEmail);

@@ -768,3 +768,15 @@ label.user-feature.hidden, label.user-enabled-row.hidden { display: none; }
 @media (max-width: 640px) {
   .user-form-grid, .user-features { grid-template-columns: minmax(0, 1fr); }
 }
+.user-login { display: flex; flex-direction: column; gap: 8px; }
+label.user-radio { flex-direction: row; align-items: flex-start; gap: 8px; font: 400 13.5px/1.4 var(--font-body); color: var(--ink); }
+label.user-radio b { font-weight: 600; }
+label.user-radio input { margin-top: 3px; }
+label.user-radio-sub { margin-left: 22px; color: var(--slate); }
+label.user-radio.hidden { display: none; }
+.user-password-row { display: flex; gap: 8px; }
+.user-password-row input { flex: 1; min-width: 0; }
+.user-login-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.user-link { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--accent-tint); font-size: 14px; }
+.user-link p { margin: 0 0 8px; }
+.user-check { color: var(--accent); font-weight: 600; }

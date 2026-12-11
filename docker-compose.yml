@@ -48,6 +48,11 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       # Site admins: sign in to the admin panel at /admin.
       ADMIN_ACCOUNT: ${ADMIN_ACCOUNT:-}
+      # The admin panel's Auth0 access (creating logins, links, verifying).
+      AUTH0_MGMT_CLIENT_ID: ${AUTH0_MGMT_CLIENT_ID:-}
+      AUTH0_MGMT_CLIENT_SECRET: ${AUTH0_MGMT_CLIENT_SECRET:-}
+      AUTH0_MGMT_DOMAIN: ${AUTH0_MGMT_DOMAIN:-}
+      AUTH0_DB_CONNECTION: ${AUTH0_DB_CONNECTION:-}
       # Direct YouTube output - from the Google Cloud project's OAuth client
       # (see README's "Direct YouTube output"). Leave unset to hide it.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
