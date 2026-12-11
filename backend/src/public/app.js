@@ -2817,6 +2817,23 @@
       accountFeatures = data.features || accountFeatures;
       document.getElementById('footer-account').textContent = '\u00b7 Signed in as ' + data.email;
       document.getElementById('admin-panel-btn').classList.toggle('hidden', !data.isSiteAdmin);
+      // A site admin viewing as this user: a banner, and the way back.
+      if (data.viewedBy) {
+        var banner = document.createElement('div');
+        banner.className = 'view-as-banner';
+        banner.setAttribute('role', 'status');
+        var text = document.createElement('span');
+        text.textContent = 'You\'re viewing as ' + (data.name || data.email) + (data.orgName ? ' (' + data.orgName + ')' : '') + '. Anything you change is real.';
+        var back = document.createElement('button');
+        back.type = 'button';
+        back.textContent = 'Back to admin panel';
+        back.addEventListener('click', function () {
+          api('/api/view-as/stop', { method: 'POST' }).then(function (r) { window.location.href = r.redirect; });
+        });
+        banner.appendChild(text);
+        banner.appendChild(back);
+        document.body.prepend(banner);
+      }
       enterDashboard();
     } else {
       window.location.href = '/login';

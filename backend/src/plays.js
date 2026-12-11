@@ -297,6 +297,25 @@ if (process.env.NODE_ENV !== 'test') {
   setInterval(() => tidyIpAddresses(), TIDY_INTERVAL_MS).unref();
 }
 
+// Admin panel (orgAdmin.js): a channel moved to another organisation takes
+// its stats rows with it; a deleted organisation's rows go with it.
+function reassignChannels(channelIds, owner) {
+  ensureLoaded();
+  const ids = new Set(channelIds);
+  let n = 0;
+  plays.forEach((p) => { if (ids.has(p.channelId) && p.owner !== owner) { p.owner = owner; n++; } });
+  if (n) { dirty = true; flush(); }
+  return n;
+}
+
+function deleteByOwner(owner) {
+  ensureLoaded();
+  const before = plays.length;
+  plays = plays.filter((p) => p.owner !== owner);
+  if (plays.length !== before) { dirty = true; flush(); }
+  return before - plays.length;
+}
+
 setInterval(flush, FLUSH_INTERVAL_MS).unref();
 
 // Best-effort durability for whatever's still only in memory when the
@@ -310,4 +329,4 @@ setInterval(flush, FLUSH_INTERVAL_MS).unref();
   });
 });
 
-module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows, shortenIp, tidyIpAddresses };
+module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows, shortenIp, tidyIpAddresses, reassignChannels, deleteByOwner };

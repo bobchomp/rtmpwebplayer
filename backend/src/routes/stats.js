@@ -185,19 +185,23 @@ router.post('/platforms/refresh', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/export.csv', requireAuth, (req, res) => {
-  const rows = exportRows(req);
-
+function csvFor(rows) {
   const columns = exportColumnsFor(rows);
   const lines = [columns.map((c) => csvField(c.header)).join(',')];
   rows.forEach((p) => {
     lines.push(columns.map((c) => csvField(p[c.key])).join(','));
   });
+  return lines.join('\n');
+}
 
+router.get('/export.csv', requireAuth, (req, res) => {
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="stats.csv"');
-  res.send(lines.join('\n'));
+  res.send(csvFor(exportRows(req)));
 });
+
+// The admin panel's "Download their stats" (routes/admin.js).
+router.csvForOwner = (owner) => csvFor(withDisplayFields(plays.listPlays({ owner })));
 
 // Actual dates (not strings) for latestPlayAt/firstPlayAt so the sheet
 // stays sortable/filterable in Excel like any other date column, matching

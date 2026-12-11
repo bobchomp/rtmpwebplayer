@@ -151,7 +151,12 @@ async function emailPasswordLink(email) {
   if (!res.ok) throw new Error(`Auth0 couldn't send the email (${res.status}).`);
 }
 
+async function deleteLogin(loginId) {
+  return call('DELETE', `/users/${encodeURIComponent(loginId)}`);
+}
+
 module.exports = {
+  deleteLogin,
   isConfigured, findLogin, describe, createLogin, setPassword, markVerified, changeEmail,
   passwordLink, emailPasswordLink, LINK_LIFETIME_S,
 };

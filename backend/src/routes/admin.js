@@ -6,6 +6,8 @@ const { readDb } = require('../db');
 const users = require('../users');
 const activity = require('../activity');
 const auth0Admin = require('../auth0Admin');
+const orgAdmin = require('../orgAdmin');
+const stats = require('./stats');
 const { requireSiteAdmin } = require('../authMiddleware');
 
 const router = express.Router();
@@ -158,6 +160,74 @@ router.patch('/users/:id', async (req, res) => {
     activity.log(req.user.email, 'Changed user', (before && before.email) || result.user.email, result.changes.join(', '));
   }
   res.json({ user: result.user });
+});
+
+// Channels that are live or starting, across every organisation.
+router.get('/live', (req, res) => {
+  res.json({ channels: orgAdmin.liveNow() });
+});
+
+// A user's organisation's channels, for "Move channels" and "Delete user".
+router.get('/users/:id/plan', (req, res) => {
+  const plan = orgAdmin.deletePlan(req.params.id);
+  if (!plan) return res.status(404).json({ error: 'User not found.' });
+  res.json(plan);
+});
+
+router.post('/users/:id/move-channels', (req, res) => {
+  const db = readDb();
+  const user = users.getUser(db, req.params.id);
+  const target = users.getUser(db, (req.body || {}).toUserId);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  if (!target) return res.status(400).json({ error: 'Choose who to move them to.' });
+  const ids = Array.isArray(req.body.channelIds) ? req.body.channelIds.filter((x) => typeof x === 'string') : null;
+  if (ids && !ids.length) return res.status(400).json({ error: 'Choose at least one channel.' });
+  const result = orgAdmin.moveChannels(user.org, target.org, ids);
+  if (result.error) return res.status(400).json({ error: result.error });
+  activity.log(req.user.email, 'Moved channels', user.email,
+    `${result.moved.join(', ')} to ${target.email}${result.notes.length ? `; ${result.notes.join('; ')}` : ''}`);
+  res.json(result);
+});
+
+router.get('/users/:id/stats.csv', (req, res) => {
+  const user = users.getUser(readDb(), req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  const name = user.email.replace(/[^a-z0-9.@_-]/gi, '_');
+  res.setHeader('Content-Type', 'text/csv');
+  res.setHeader('Content-Disposition', `attachment; filename="stats-${name}.csv"`);
+  res.send(stats.csvForOwner(user.org));
+});
+
+// body: { mode: 'move' | 'delete', toUserId, deleteLogin }
+router.delete('/users/:id', async (req, res) => {
+  const body = req.body || {};
+  const result = orgAdmin.deleteUser(req.params.id, { mode: body.mode, toUserId: body.toUserId }, req.user.email);
+  if (result.error) return res.status(400).json({ error: result.error });
+  let loginNote = '';
+  if (body.deleteLogin && auth0Admin.isConfigured()) {
+    try {
+      const login = await auth0Admin.findLogin(result.email);
+      if (login) { await auth0Admin.deleteLogin(login.user_id); loginNote = '; Auth0 login deleted'; }
+    } catch (err) {
+      loginNote = `; couldn't delete their Auth0 login (${err.message})`;
+    }
+  }
+  activity.log(req.user.email, 'Deleted user', result.email, result.summary + loginNote);
+  res.json({ ok: true, summary: result.summary + loginNote });
+});
+
+// "View as": the admin's session becomes the user's, with a note of who's
+// really there, until /api/view-as/stop (routes/auth.js) switches back.
+router.post('/users/:id/view-as', (req, res) => {
+  const target = users.getUser(readDb(), req.params.id);
+  if (!target) return res.status(404).json({ error: 'User not found.' });
+  if (target.disabled) return res.status(400).json({ error: 'Switch their account back on to view as them.' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'That\'s you.' });
+  req.session.viewAs = { adminUserId: req.user.id, adminAccount: req.session.account };
+  req.session.userId = target.id;
+  req.session.account = target.org;
+  activity.log(req.user.email, 'Started viewing as', target.email, '');
+  res.json({ redirect: '/dashboard' });
 });
 
 router.get('/activity', (req, res) => {
