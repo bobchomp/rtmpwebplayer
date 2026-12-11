@@ -1,4 +1,5 @@
 const express = require('express');
+const users = require('../users');
 const crypto = require('crypto');
 
 const { requireAuth } = require('../authMiddleware');
@@ -29,6 +30,7 @@ router.get('/connect', requireAuth, (req, res) => {
   }
   const channelId = String(req.query.channelId || '');
   if (!ownsChannel(readDb().channels[channelId], currentAccount(req))) return res.status(404).send('Channel not found.');
+  if (!users.orgFeatures(readDb(), currentAccount(req)).facebook) return res.status(403).send("This account doesn't include Facebook outputs.");
 
   const state = crypto.randomBytes(16).toString('hex');
   req.session.facebookOAuthState = state;

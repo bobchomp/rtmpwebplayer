@@ -2,7 +2,9 @@ const express = require('express');
 const crypto = require('crypto');
 
 const auth0 = require('../auth0');
-const { adminEmails } = require('../accounts');
+const { readDb } = require('../db');
+const users = require('../users');
+const activity = require('../activity');
 
 const router = express.Router();
 
@@ -11,8 +13,7 @@ function isConfigured() {
     process.env.AUTH0_DOMAIN &&
     process.env.AUTH0_CLIENT_ID &&
     process.env.AUTH0_CLIENT_SECRET &&
-    process.env.AUTH0_CALLBACK_URL &&
-    process.env.ADMIN_EMAIL
+    process.env.AUTH0_CALLBACK_URL
   );
 }
 
@@ -20,7 +21,7 @@ router.get('/login', (req, res) => {
   if (!isConfigured()) {
     return res.status(500).send(
       'Auth0 login is not fully configured (AUTH0_DOMAIN / AUTH0_CLIENT_ID / ' +
-      'AUTH0_CLIENT_SECRET / AUTH0_CALLBACK_URL / ADMIN_EMAIL) - see README.'
+      'AUTH0_CLIENT_SECRET / AUTH0_CALLBACK_URL) - see README.'
     );
   }
 
@@ -55,24 +56,37 @@ router.get('/callback', async (req, res) => {
     const tokens = await auth0.exchangeCodeForTokens(code);
     const userInfo = await auth0.getUserInfo(tokens.access_token);
 
-    // ADMIN_EMAIL may list several comma-separated addresses; each is its
-    // own separate account (see accounts.js).
-    const allowedEmails = adminEmails();
-    const gotEmail = (userInfo.email || '').trim().toLowerCase();
+    // Who may sign in is the user list in the admin panel (see users.js),
+    // plus the site admins in ADMIN_ACCOUNT, who get an account the first
+    // time they sign in.
+    const gotEmail = users.normaliseEmail(userInfo.email);
+    const refuse = (reason, message) => {
+      activity.log(gotEmail, 'Sign-in refused', gotEmail, reason);
+      res.redirect('/login?error=' + encodeURIComponent(message));
+    };
 
     // email_verified matters here specifically because Auth0's own
     // email/password connection lets someone sign up claiming any email
     // address before proving they control it - without this check, an
-    // attacker could self-register with an ADMIN_EMAIL address and log straight in.
-    if (!userInfo.email_verified || !gotEmail || !allowedEmails.includes(gotEmail)) {
-      return res.redirect('/login?error=' + encodeURIComponent('That account doesn\'t have access to this dashboard.'));
+    // attacker could self-register with a user's address and log straight in.
+    if (!userInfo.email_verified || !gotEmail) {
+      return refuse('Email not verified', 'That account doesn\'t have access to this dashboard.');
     }
+    const siteAdmin = users.isSiteAdmin(gotEmail);
+    let user = users.findUserByEmail(readDb(), gotEmail);
+    if (!user && siteAdmin) user = users.ensureAdminUser(gotEmail);
+    if (!user) return refuse('No account', 'That account doesn\'t have access to this dashboard.');
+    if (user.disabled) return refuse('Account disabled', 'This account has been disabled. Contact the site\'s admin if you think that\'s wrong.');
 
     req.session.regenerate((err) => {
       if (err) return res.redirect('/login?error=' + encodeURIComponent('Sign-in failed. Please try again.'));
       req.session.isAdmin = true;
-      req.session.account = gotEmail;
-      res.redirect('/dashboard');
+      req.session.userId = user.id;
+      req.session.account = user.org;
+      users.recordSignIn(user.id);
+      activity.log(gotEmail, 'Signed in', gotEmail, siteAdmin ? 'Site admin' : '');
+      // Site admins start in the admin panel.
+      res.redirect(siteAdmin ? '/admin' : '/dashboard');
     });
   } catch (err) {
     res.redirect('/login?error=' + encodeURIComponent('Sign-in failed. Please try again.'));

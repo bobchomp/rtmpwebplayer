@@ -1,4 +1,5 @@
 const express = require('express');
+const users = require('../users');
 const crypto = require('crypto');
 
 const { requireAuth } = require('../authMiddleware');
@@ -19,6 +20,7 @@ router.get('/connect', requireAuth, (req, res) => {
   }
   const channelId = String(req.query.channelId || '');
   if (!ownsChannel(readDb().channels[channelId], currentAccount(req))) return res.status(404).send('Channel not found.');
+  if (!users.orgFeatures(readDb(), currentAccount(req)).youtube) return res.status(403).send("This account doesn't include YouTube outputs.");
 
   const state = crypto.randomBytes(16).toString('hex');
   // Kept in the session rather than passed through Google's redirect, so the

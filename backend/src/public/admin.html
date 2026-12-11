@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Admin panel - RTMP Web Player</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="admin-view" class="view hidden">
+  <header>
+    <h1 class="wordmark">
+      <svg class="wordmark-icon" viewBox="0 0 32 32" aria-hidden="true">
+        <path class="wm-arc wm-arc-1" d="M9 9 A16 16 0 0 1 25 25"/>
+        <path class="wm-arc wm-arc-2" d="M9 14 A11 11 0 0 1 20 25"/>
+        <path class="wm-arc wm-arc-3" d="M9 19 A6 6 0 0 1 15 25"/>
+        <circle class="wm-dot" cx="9" cy="25" r="2.6"/>
+      </svg>
+      <span class="wordmark-text">RTMP <b>Web Player</b></span>
+      <span class="admin-badge">Admin</span>
+    </h1>
+    <div class="header-actions">
+      <a href="#/users" class="secondary admin-tab" data-tab="users">Users</a>
+      <a href="#/activity" class="secondary admin-tab" data-tab="activity">Activity</a>
+      <a href="/dashboard" class="secondary">My channels</a>
+      <a href="/auth/logout" class="secondary">Log out</a>
+    </div>
+  </header>
+
+  <section id="users-tab" class="admin-section">
+    <div class="panel">
+      <div class="admin-toolbar">
+        <h3>Users <span class="hint" id="users-count"></span></h3>
+        <input type="text" id="users-search" placeholder="Search by name, email or organisation" aria-label="Search users">
+        <button type="button" id="add-user-btn">Add user</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>User</th><th>Organisation</th><th>Features</th><th>Channels</th><th>Last sign-in</th><th>Status</th></tr></thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+      <p class="hint hidden" id="users-empty">No users match.</p>
+    </div>
+  </section>
+
+  <section id="activity-tab" class="admin-section hidden">
+    <div class="panel">
+      <div class="admin-toolbar">
+        <h3>Activity <span class="hint">Sign-ins and admin changes, kept for 12 months</span></h3>
+        <input type="text" id="activity-search" placeholder="Search" aria-label="Search activity">
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th><th>Details</th></tr></thead>
+          <tbody id="activity-body"></tbody>
+        </table>
+      </div>
+      <p class="hint hidden" id="activity-empty">Nothing yet.</p>
+    </div>
+  </section>
+</div>
+
+<div id="user-modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">
+  <form class="modal-box modal-box-wide user-modal" id="user-form" novalidate>
+    <h3 id="user-modal-title">Add user</h3>
+    <div class="user-form-grid">
+      <label>Email
+        <input type="text" id="user-email" inputmode="email" autocomplete="off" maxlength="200">
+      </label>
+      <label>Name
+        <input type="text" id="user-name" maxlength="100" placeholder="For example: Jane Smith">
+      </label>
+      <label id="user-org-choice-label">Organisation
+        <select id="user-org-choice"></select>
+      </label>
+      <label id="user-org-name-label">Organisation name
+        <input type="text" id="user-org-name" maxlength="100" placeholder="For example: Smithton Church">
+      </label>
+    </div>
+
+    <div>
+      <h4 class="user-form-heading">Features</h4>
+      <p class="hint" id="user-features-note">For the whole organisation.</p>
+      <div class="user-features">
+        <label class="user-feature"><span class="switch"><input type="checkbox" data-feature="youtube"><span class="switch-track"></span></span><span><b>YouTube</b> Go live on YouTube</span></label>
+        <label class="user-feature"><span class="switch"><input type="checkbox" data-feature="facebook"><span class="switch-track"></span></span><span><b>Facebook</b> Go live on a Facebook Page</span></label>
+        <label class="user-feature"><span class="switch"><input type="checkbox" data-feature="publicLink"><span class="switch-track"></span></span><span><b>Public Link</b> A watch page anyone can open</span></label>
+        <label class="user-feature"><span class="switch"><input type="checkbox" data-feature="signedTokens"><span class="switch-track"></span></span><span><b>Signed Tokens</b> Members-only streams for clubs</span></label>
+      </div>
+    </div>
+
+    <label class="user-enabled-row hidden" id="user-enabled-row">
+      <span class="switch"><input type="checkbox" id="user-enabled"><span class="switch-track"></span></span>
+      <span><b>Can sign in</b> <span class="hint" id="user-enabled-hint">Switch off to block sign-in. Their channels and data are kept.</span></span>
+    </label>
+
+    <label>Notes <span class="hint">Only site admins see these.</span>
+      <textarea id="user-notes" rows="3" maxlength="2000"></textarea>
+    </label>
+
+    <p class="user-form-error hidden" id="user-form-error" role="alert"></p>
+    <p class="hint" id="user-add-note">They sign in with this email. Creating their login and sending them a link from here comes in the next step; until then they sign up on the login page with this email.</p>
+    <p class="hint hidden" id="user-meta"></p>
+
+    <div class="modal-actions">
+      <button type="button" class="secondary" id="user-cancel-btn">Cancel</button>
+      <button type="submit" id="user-save-btn">Add user</button>
+    </div>
+  </form>
+</div>
+
+<script src="/admin.js"></script>
+</body>
+</html>

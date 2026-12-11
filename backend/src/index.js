@@ -2,6 +2,8 @@ require('dotenv').config();
 
 // Before any other module loads, so everything reads the migrated ownership.
 require('./accounts').migrateOwnership();
+// The first time: ADMIN_EMAIL's accounts move into the user list (users.js).
+require('./users').migrateFromAdminEmail();
 
 const express = require('express');
 const session = require('express-session');
@@ -133,6 +135,7 @@ app.use('/api', authRoutes);
 app.use('/auth', auth0Routes);
 app.use('/api/channels', channelRoutes);
 app.use('/api/account/signed-tokens', tokenAccount);
+app.use('/api/admin', require('./routes/admin'));
 app.use('/api/play', play);
 app.use('/api/rtmp', rtmpHooks);
 app.use('/api/youtube', youtubeAuth);
@@ -153,6 +156,7 @@ function loadHtmlPage(filename) {
 const homepageHtml = stripStatusLinkOnDevSite(stripDevSiteLinkOnDevSite(loadHtmlPage('index.html')));
 const dashboardHtml = stripStatusLinkOnDevSite(loadHtmlPage('dashboard.html'));
 const loginHtml = loadHtmlPage('login.html');
+const adminHtml = loadHtmlPage('admin.html');
 const privacyHtml = loadHtmlPage('privacy.html');
 
 // These pages (and every static asset under PUBLIC_DIR, below) change on
@@ -174,6 +178,9 @@ app.get('/', (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(
 // (not folded into the dashboard) so it's a real page of its own rather than
 // a view swapped in by client-side JS.
 app.get(['/dashboard', '/dashboard/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(dashboardHtml));
+
+// The admin panel, for the site admins in ADMIN_ACCOUNT (its API checks).
+app.get(['/admin', '/admin/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(adminHtml));
 
 app.get(['/login', '/login/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(loginHtml));
 

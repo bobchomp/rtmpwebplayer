@@ -46,6 +46,8 @@ services:
       AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET}
       AUTH0_CALLBACK_URL: ${AUTH0_CALLBACK_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
+      # Site admins: sign in to the admin panel at /admin.
+      ADMIN_ACCOUNT: ${ADMIN_ACCOUNT:-}
       # Direct YouTube output - from the Google Cloud project's OAuth client
       # (see README's "Direct YouTube output"). Leave unset to hide it.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

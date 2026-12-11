@@ -75,6 +75,9 @@
     });
   }
 
+  // What this account may use (set in the admin panel; see /api/me).
+  var accountFeatures = { signedTokens: true, youtube: true, facebook: true, publicLink: true };
+
   // ===================== Popups =====================
   // The dashboard's own confirm and alert, in place of the browser's.
   // confirmDialog({ title, message, confirmText, danger }) resolves true if
@@ -1685,6 +1688,9 @@
     currentChannelData = channel;
     detailWebsiteMode.value = tokensMode ? 'tokens' : 'html';
     detailWebsiteMode.syncAppSelect();
+    // Without the Signed Tokens feature (admin panel), HTML is the only
+    // choice, so the picker is hidden - unless the channel already uses it.
+    detailWebsiteMode.parentNode.classList.toggle('hidden', !accountFeatures.signedTokens && !tokensMode);
     websiteHtmlBtn.classList.toggle('hidden', tokensMode);
     detailWebsiteToggle.checked = channel.embedEnabled !== false;
     detailWebsiteHint.textContent = channel.embedEnabled === false
@@ -1698,9 +1704,9 @@
     detailOutputsList.innerHTML = '';
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
     // Signed Tokens: no Public Link, so nothing gets round the tokens.
-    addOutputTypePublicLinkBtn.classList.toggle('hidden', tokensMode);
-    addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled);
-    addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled);
+    addOutputTypePublicLinkBtn.classList.toggle('hidden', tokensMode || !accountFeatures.publicLink);
+    addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled || !accountFeatures.youtube);
+    addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled || !accountFeatures.facebook);
     // Saved order first (see /output-order); anything not in it yet, such
     // as a newly added output, goes at the end. Your website starts on top.
     var savedOrder = channel.outputOrder || [];
@@ -2808,7 +2814,9 @@
 
   api('/api/me').then(function (data) {
     if (data.authenticated) {
+      accountFeatures = data.features || accountFeatures;
       document.getElementById('footer-account').textContent = '\u00b7 Signed in as ' + data.email;
+      document.getElementById('admin-panel-btn').classList.toggle('hidden', !data.isSiteAdmin);
       enterDashboard();
     } else {
       window.location.href = '/login';

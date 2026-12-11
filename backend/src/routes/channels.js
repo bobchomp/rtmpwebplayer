@@ -16,6 +16,7 @@ const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
 const youtube = require('../youtube');
 const facebook = require('../facebook');
+const users = require('../users');
 
 const router = express.Router();
 
@@ -186,6 +187,12 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
   // HTML (the embed code, open to anyone) or Signed Tokens (only viewers
   // with a token from the club site - see signedTokens.js).
   if (req.body.websiteMode === 'html' || req.body.websiteMode === 'tokens') {
+    // Switching to Signed Tokens needs the feature (admin panel); switching
+    // back to HTML is always allowed.
+    if (req.body.websiteMode === 'tokens' && channel.websiteMode !== 'tokens'
+      && !users.orgFeatures(db, channel.owner).signedTokens) {
+      return res.status(403).json({ error: "This account doesn't include Signed Tokens." });
+    }
     channel.websiteMode = req.body.websiteMode;
   }
   writeDb(db);
@@ -286,6 +293,9 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
   }
 
   if (req.body && req.body.type === 'public-link') {
+    if (!users.orgFeatures(db, channel.owner).publicLink) {
+      return res.status(403).json({ error: "This account doesn't include the Public Link." });
+    }
     if (channel.websiteMode === 'tokens') {
       return res.status(400).json({ error: 'A Public Link isn\'t available while Your website uses Signed Tokens' });
     }
