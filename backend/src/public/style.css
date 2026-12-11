@@ -722,3 +722,11 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 #find-result-plays table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 #find-result-plays th, #find-result-plays td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--border, #E6E2DA); }
 #find-corner-canvas { display: block; max-width: 100%; border-radius: 6px; background: #000; image-rendering: pixelated; }
+
+/* The dashboard's own confirm and alert popup (confirmDialog / showAlert) */
+.dialog-backdrop { z-index: 200; }
+.dialog-box { gap: 10px; }
+.dialog-box h3 { font-size: 17px; line-height: 1.3; }
+.dialog-message { margin: 0 0 8px; font-size: 14.5px; line-height: 1.55; color: var(--slate); }
+button.destructive { background: var(--ember); }
+button.destructive:hover { background: #A5361F; }

@@ -75,6 +75,68 @@
     });
   }
 
+  // ===================== Popups =====================
+  // The dashboard's own confirm and alert, in place of the browser's.
+  // confirmDialog({ title, message, confirmText, danger }) resolves true if
+  // confirmed, false if cancelled (Cancel, Escape or a click outside).
+  // showAlert(message) shows a message with just an OK button.
+
+  var dialogBackdrop = document.getElementById('dialog-backdrop');
+  var dialogTitle = document.getElementById('dialog-title');
+  var dialogMessage = document.getElementById('dialog-message');
+  var dialogOkBtn = document.getElementById('dialog-ok-btn');
+  var dialogCancelBtn = document.getElementById('dialog-cancel-btn');
+  var dialogQueue = Promise.resolve();
+  var dialogClose = null;
+
+  function openDialog(opts) {
+    return new Promise(function (resolve) {
+      var returnFocus = document.activeElement;
+      dialogTitle.textContent = opts.title || '';
+      dialogMessage.textContent = opts.message || '';
+      dialogMessage.classList.toggle('hidden', !opts.message);
+      dialogOkBtn.textContent = opts.confirmText || 'OK';
+      dialogOkBtn.classList.toggle('destructive', !!opts.danger);
+      dialogCancelBtn.classList.toggle('hidden', opts.cancelText === null);
+      dialogCancelBtn.textContent = opts.cancelText || 'Cancel';
+      dialogBackdrop.classList.remove('hidden');
+      // A destructive action starts on Cancel, so Enter doesn't delete.
+      (opts.danger ? dialogCancelBtn : dialogOkBtn).focus();
+      dialogClose = function (result) {
+        dialogClose = null;
+        dialogBackdrop.classList.add('hidden');
+        if (returnFocus && returnFocus.focus) returnFocus.focus();
+        resolve(result);
+      };
+    });
+  }
+
+  function confirmDialog(opts) {
+    // One at a time: a second request waits for the first to close.
+    var next = dialogQueue.then(function () { return openDialog(opts); });
+    dialogQueue = next.catch(function () {});
+    return next;
+  }
+
+  function showAlert(message) {
+    return confirmDialog({ title: 'That didn\'t work', message: message, confirmText: 'OK', cancelText: null });
+  }
+
+  dialogOkBtn.addEventListener('click', function () { if (dialogClose) dialogClose(true); });
+  dialogCancelBtn.addEventListener('click', function () { if (dialogClose) dialogClose(false); });
+  dialogBackdrop.addEventListener('click', function (e) { if (e.target === dialogBackdrop && dialogClose) dialogClose(false); });
+  document.addEventListener('keydown', function (e) {
+    if (!dialogClose) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dialogClose(false); }
+    // Keep Tab inside the popup.
+    if (e.key === 'Tab') {
+      var buttons = [dialogCancelBtn, dialogOkBtn].filter(function (b) { return !b.classList.contains('hidden'); });
+      var i = buttons.indexOf(document.activeElement);
+      e.preventDefault();
+      buttons[(i + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length].focus();
+    }
+  }, true);
+
   // ===================== Routing =====================
 
   function parseRoute() {
@@ -193,7 +255,7 @@
         closeCreateChannelModal();
         window.location.hash = '#/channel/' + encodeURIComponent(channel.id);
       })
-      .catch(function (err) { alert(err.message); });
+      .catch(function (err) { showAlert(err.message); });
   });
 
   // ===================== Stats view =====================
@@ -346,10 +408,13 @@
     statsDeleteSelectedBtn.addEventListener('click', function () {
       var ids = Object.keys(statsSelectedIds);
       if (!ids.length) return;
-      if (!confirm('Delete ' + ids.length + ' selected row' + (ids.length === 1 ? '' : 's') + '? This can\'t be undone.')) return;
-      api('/api/stats', { method: 'DELETE', body: JSON.stringify({ ids: ids }) })
-        .then(loadStats)
-        .catch(function (err) { alert(err.message); });
+      var rows = ids.length + ' selected row' + (ids.length === 1 ? '' : 's');
+      confirmDialog({ title: 'Delete ' + rows + '?', message: 'This can\'t be undone.', confirmText: 'Delete', danger: true }).then(function (ok) {
+        if (!ok) return;
+        api('/api/stats', { method: 'DELETE', body: JSON.stringify({ ids: ids }) })
+          .then(loadStats)
+          .catch(function (err) { showAlert(err.message); });
+      });
     });
 
     statsPlatformsRefreshBtn.addEventListener('click', function () {
@@ -501,7 +566,7 @@
               facebookPageModalBackdrop.classList.add('hidden');
               return refreshChannelDetail();
             })
-            .catch(function (err) { alert(err.message); });
+            .catch(function (err) { showAlert(err.message); });
         });
         facebookPageList.appendChild(btn);
       });
@@ -516,7 +581,7 @@
         return channel;
       })
       .catch(function (err) {
-        alert(err.message);
+        showAlert(err.message);
         window.location.hash = '#/';
       });
   }
@@ -549,7 +614,7 @@
             dismissThumbPopup(channel.id);
             return refreshChannelDetail();
           })
-          .catch(function (err) { alert(err.message); });
+          .catch(function (err) { showAlert(err.message); });
       });
       visual.appendChild(img);
 
@@ -602,7 +667,7 @@
         renderThumbPickerGallery(channel);
         return refreshChannelDetail();
       })
-      .catch(function (err) { alert(err.message); });
+      .catch(function (err) { showAlert(err.message); });
   }
 
   // starting: the encoder is connected, but the channel isn't live yet (the
@@ -812,7 +877,7 @@
       img.addEventListener('click', function () {
         api('/api/channels/' + channel.id + '/' + routeSegment + '/' + encodeURIComponent(filename) + '/activate', { method: 'POST' })
           .then(refreshChannelDetail)
-          .catch(function (err) { alert(err.message); });
+          .catch(function (err) { showAlert(err.message); });
       });
       item.appendChild(img);
 
@@ -839,7 +904,7 @@
       removeBtn.addEventListener('click', function () {
         api('/api/channels/' + channel.id + '/' + routeSegment + '/' + encodeURIComponent(filename), { method: 'DELETE' })
           .then(refreshChannelDetail)
-          .catch(function (err) { alert(err.message); });
+          .catch(function (err) { showAlert(err.message); });
       });
       item.appendChild(removeBtn);
 
@@ -873,7 +938,7 @@
         inputEl.value = '';
         return refreshChannelDetail();
       })
-      .catch(function (err) { alert(err.message); });
+      .catch(function (err) { showAlert(err.message); });
   }
 
   // Direct YouTube/Facebook outputs share one row layout: what's connected,
@@ -894,7 +959,7 @@
 
   function saveOutputOrder() {
     api('/api/channels/' + currentChannelId + '/output-order', { method: 'PATCH', body: JSON.stringify({ order: outputOrder() }) })
-      .catch(function (err) { alert(err.message); refreshChannelDetail(); });
+      .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
   }
 
   function wireOutputReordering() {
@@ -1001,7 +1066,7 @@
       var order = galleryOrder(galleryEl);
       if (order.join('|') === d.start) return;
       api('/api/channels/' + currentChannelId + '/' + routeSegment + '/order', { method: 'PATCH', body: JSON.stringify({ order: order }) })
-        .catch(function (err) { alert(err.message); refreshChannelDetail(); });
+        .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
     }
     galleryEl.addEventListener('pointerup', end);
     galleryEl.addEventListener('pointercancel', end);
@@ -1261,7 +1326,7 @@
         renderLiveGraph();
         pollViewerCount();
       })
-      .catch(function (err) { alert(err.message); })
+      .catch(function (err) { showAlert(err.message); })
       .then(function () { viewerGraphUpdateBtn.disabled = false; });
   });
 
@@ -1511,7 +1576,7 @@
     function save(body, onError) {
       return api('/api/channels/' + channel.id + '/outputs/' + output.id, { method: 'PATCH', body: JSON.stringify(body) })
         .then(refreshChannelDetail)
-        .catch(function (err) { alert(err.message); onError(); });
+        .catch(function (err) { showAlert(err.message); onError(); });
     }
 
     var privacy = node.querySelector('.youtube-privacy-select');
@@ -1567,10 +1632,16 @@
     }
 
     node.querySelector('.output-delete-btn').addEventListener('click', function () {
-      if (!confirm('Remove the ' + platform.name + ' output? ' + (platform.connectedTo(output) || platform.name) + ' will be disconnected from this channel.')) return;
-      api('/api/channels/' + channel.id + '/outputs/' + output.id, { method: 'DELETE' })
-        .then(refreshChannelDetail)
-        .catch(function (err) { alert(err.message); });
+      confirmDialog({
+        title: 'Remove the ' + platform.name + ' output?',
+        message: (platform.connectedTo(output) || platform.name) + ' will be disconnected from this channel.',
+        confirmText: 'Remove', danger: true,
+      }).then(function (ok) {
+        if (!ok) return;
+        api('/api/channels/' + channel.id + '/outputs/' + output.id, { method: 'DELETE' })
+          .then(refreshChannelDetail)
+          .catch(function (err) { showAlert(err.message); });
+      });
     });
     return node;
   }
@@ -1676,7 +1747,7 @@
         })
           .then(refreshChannelDetail)
           .catch(function (err) {
-            alert(err.message);
+            showAlert(err.message);
             toggle.checked = !toggle.checked;
           });
       });
@@ -1710,13 +1781,15 @@
       }
 
       node.querySelector('.output-delete-btn').addEventListener('click', function () {
-        var message = isPublicLink
-          ? 'Remove the public link? The current link will stop working.'
-          : 'Remove output "' + output.name + '"?';
-        if (!confirm(message)) return;
-        api('/api/channels/' + channel.id + '/outputs/' + output.id, { method: 'DELETE' })
-          .then(refreshChannelDetail)
-          .catch(function (err) { alert(err.message); });
+        confirmDialog(isPublicLink
+          ? { title: 'Remove the Public Link?', message: 'The current link will stop working.', confirmText: 'Remove', danger: true }
+          : { title: 'Remove this output?', message: 'The stream will stop being sent to "' + output.name + '".', confirmText: 'Remove', danger: true }
+        ).then(function (ok) {
+          if (!ok) return;
+          api('/api/channels/' + channel.id + '/outputs/' + output.id, { method: 'DELETE' })
+            .then(refreshChannelDetail)
+            .catch(function (err) { showAlert(err.message); });
+        });
       });
 
       detailOutputsList.appendChild(node);
@@ -1747,7 +1820,7 @@
       detailOutputsList.querySelectorAll('input[type="checkbox"]').forEach(function (s) { s.checked = enabled; });
       api('/api/channels/' + currentChannelId + '/all-outputs', { method: 'PATCH', body: JSON.stringify({ enabled: enabled }) })
         .then(refreshChannelDetail)
-        .catch(function (err) { alert(err.message); refreshChannelDetail(); });
+        .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
     });
 
     websiteHtmlBtn.addEventListener('click', function () {
@@ -1799,7 +1872,7 @@
           exitNameEdit();
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     }
     detailSaveNameBtn.addEventListener('click', saveName);
     detailNameInput.addEventListener('keydown', function (e) {
@@ -1808,10 +1881,16 @@
     });
 
     detailDeleteBtn.addEventListener('click', function () {
-      if (!confirm('Delete the channel "' + detailName.textContent + '"? This can\'t be undone.')) return;
-      api('/api/channels/' + currentChannelId, { method: 'DELETE' })
-        .then(function () { window.location.hash = '#/'; })
-        .catch(function (err) { alert(err.message); });
+      confirmDialog({
+        title: 'Delete "' + detailName.textContent + '"?',
+        message: 'The channel, its outputs and its settings are deleted. This can\'t be undone.',
+        confirmText: 'Delete channel', danger: true,
+      }).then(function (ok) {
+        if (!ok) return;
+        api('/api/channels/' + currentChannelId, { method: 'DELETE' })
+          .then(function () { window.location.hash = '#/'; })
+          .catch(function (err) { showAlert(err.message); });
+      });
     });
 
     detailRevealBtn.addEventListener('click', function () {
@@ -1821,45 +1900,56 @@
     });
 
     detailRegenBtn.addEventListener('click', function () {
-      if (!confirm('Make a new stream key? Anything streaming with the old key right now will be cut off.')) return;
-      api('/api/channels/' + currentChannelId + '/regenerate-key', { method: 'POST' })
-        .then(refreshChannelDetail)
-        .catch(function (err) { alert(err.message); });
+      confirmDialog({
+        title: 'Make a new stream key?',
+        message: 'Anything streaming with the old key right now will be cut off, and your encoder will need the new one.',
+        confirmText: 'Make new key', danger: true,
+      }).then(function (ok) {
+        if (!ok) return;
+        api('/api/channels/' + currentChannelId + '/regenerate-key', { method: 'POST' })
+          .then(refreshChannelDetail)
+          .catch(function (err) { showAlert(err.message); });
+      });
     });
 
     detailWebsiteMode.addEventListener('change', function () {
       var toTokens = detailWebsiteMode.value === 'tokens';
-      var question = toTokens
-        ? 'Switch Your website to Signed Tokens? The embed code stops showing the stream, and only members with a token from your club site can watch. The Public Link is hidden.'
-        : 'Switch Your website back to HTML? Anyone can watch through the embed code again, and tokens stop being needed.';
-      if (!confirm(question)) {
-        detailWebsiteMode.value = toTokens ? 'html' : 'tokens';
-        detailWebsiteMode.syncAppSelect();
-        return;
-      }
-      api('/api/channels/' + currentChannelId + '/website-settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ websiteMode: detailWebsiteMode.value }),
-      })
-        .then(function () { refreshTokensButton(); return refreshChannelDetail(); })
-        .catch(function (err) { alert(err.message); refreshChannelDetail(); });
+      confirmDialog(toTokens
+        ? { title: 'Switch to Signed Tokens?', message: 'The embed code stops showing the stream, and only members with a token from your club site can watch. The Public Link is hidden.', confirmText: 'Switch to Signed Tokens' }
+        : { title: 'Switch back to HTML?', message: 'Anyone can watch through the embed code again, and tokens stop being needed.', confirmText: 'Switch to HTML' }
+      ).then(function (ok) {
+        if (!ok) {
+          detailWebsiteMode.value = toTokens ? 'html' : 'tokens';
+          detailWebsiteMode.syncAppSelect();
+          return;
+        }
+        api('/api/channels/' + currentChannelId + '/website-settings', {
+          method: 'PATCH',
+          body: JSON.stringify({ websiteMode: detailWebsiteMode.value }),
+        })
+          .then(function () { refreshTokensButton(); return refreshChannelDetail(); })
+          .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
+      });
     });
 
     detailWebsiteToggle.addEventListener('change', function () {
-      if (!detailWebsiteToggle.checked
-        && !confirm('Switch off the player on your website? Visitors will see it as offline, even while you\'re streaming, until you switch it back on.')) {
-        detailWebsiteToggle.checked = true;
-        return;
-      }
-      api('/api/channels/' + currentChannelId + '/website-settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ embedEnabled: detailWebsiteToggle.checked }),
-      })
-        .then(refreshChannelDetail)
-        .catch(function (err) {
-          alert(err.message);
-          detailWebsiteToggle.checked = !detailWebsiteToggle.checked;
-        });
+      var switchingOn = detailWebsiteToggle.checked;
+      (switchingOn ? Promise.resolve(true) : confirmDialog({
+        title: 'Switch off the player on your website?',
+        message: 'Visitors will see it as offline, even while you\'re streaming, until you switch it back on.',
+        confirmText: 'Switch off',
+      })).then(function (ok) {
+        if (!ok) { detailWebsiteToggle.checked = true; return; }
+        api('/api/channels/' + currentChannelId + '/website-settings', {
+          method: 'PATCH',
+          body: JSON.stringify({ embedEnabled: switchingOn }),
+        })
+          .then(refreshChannelDetail)
+          .catch(function (err) {
+            showAlert(err.message);
+            detailWebsiteToggle.checked = !switchingOn;
+          });
+      });
     });
 
 
@@ -1892,7 +1982,7 @@
           channelSettingsBackdrop.classList.add('hidden');
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
 
     editMetadataBtn.addEventListener('click', function () {
@@ -1927,7 +2017,7 @@
           closeImageRenameModal();
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
 
     function closeEditOutputModal() {
@@ -1953,7 +2043,7 @@
           closeEditOutputModal();
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
     metadataSaveBtn.addEventListener('click', function () {
       api('/api/channels/' + currentChannelId + '/metadata', {
@@ -1967,7 +2057,7 @@
           metadataModalBackdrop.classList.add('hidden');
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
 
     var addOutputBackBtn = document.getElementById('add-output-back-btn');
@@ -2019,7 +2109,7 @@
           closeAddOutputModal();
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
     addOutputRtmpForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2035,7 +2125,7 @@
           closeAddOutputModal();
           return refreshChannelDetail();
         })
-        .catch(function (err) { alert(err.message); });
+        .catch(function (err) { showAlert(err.message); });
     });
 
     // Upload buttons open their hidden file picker.
@@ -2218,7 +2308,7 @@
       document.getElementById('tokens-domains-warning').classList.toggle('hidden', s.domains.length > 0);
       tokensSiteUrlInput.value = s.siteUrl;
       tokensRefusalInput.value = s.refusalMessage;
-    }).catch(function (err) { alert(err.message); });
+    }).catch(function (err) { showAlert(err.message); });
   }
 
   // ---- Documentation page ----
@@ -2606,32 +2696,50 @@
         'A new secret: the old one still works for 24 h (or until stopped early).',
         'Deleting the secret invalidates all existing tokens.'
       ].join('\n');
-    }).catch(function (err) { alert(err.message); });
+    }).catch(function (err) { showAlert(err.message); });
   }
 
   tokensSecretBtn.addEventListener('click', function () {
-    if (tokensHasSecret && !confirm('Make a new secret? The old one keeps working for 24 hours, so nobody watching is cut off. Give the new one to the club site within that time.')) return;
-    api('/api/account/signed-tokens/secret', { method: 'POST' })
-      .then(function (data) {
-        tokensSecretValue.value = data.secret;
-        tokensSecretBackdrop.classList.remove('hidden');
-        return loadTokensPage();
-      })
-      .catch(function (err) { alert(err.message); loadTokensPage(); });
+    (tokensHasSecret ? confirmDialog({
+      title: 'Make a new secret?',
+      message: 'The old one keeps working for 24 hours, so nobody watching is cut off. Give the new one to the club site within that time.',
+      confirmText: 'Make new secret',
+    }) : Promise.resolve(true)).then(function (ok) {
+      if (!ok) return;
+      api('/api/account/signed-tokens/secret', { method: 'POST' })
+        .then(function (data) {
+          tokensSecretValue.value = data.secret;
+          tokensSecretBackdrop.classList.remove('hidden');
+          return loadTokensPage();
+        })
+        .catch(function (err) { showAlert(err.message); loadTokensPage(); });
+    });
   });
 
   document.getElementById('tokens-previous-stop-btn').addEventListener('click', function () {
-    if (!confirm('Stop the old secret now? Links the club site made with it stop working straight away, including for anyone watching with one.')) return;
-    api('/api/account/signed-tokens/secret/previous', { method: 'DELETE' })
-      .then(loadTokensPage)
-      .catch(function (err) { alert(err.message); loadTokensPage(); });
+    confirmDialog({
+      title: 'Stop the old secret now?',
+      message: 'Links the club site made with it stop working straight away, including for anyone watching with one.',
+      confirmText: 'Stop it now', danger: true,
+    }).then(function (ok) {
+      if (!ok) return;
+      api('/api/account/signed-tokens/secret/previous', { method: 'DELETE' })
+        .then(loadTokensPage)
+        .catch(function (err) { showAlert(err.message); loadTokensPage(); });
+    });
   });
 
   tokensSecretDeleteBtn.addEventListener('click', function () {
-    if (!confirm('Delete the secret? Every link the club site gives out stops working, and nobody can watch your Signed Tokens channels until you make a new secret and the club site starts using it.')) return;
-    api('/api/account/signed-tokens/secret', { method: 'DELETE' })
-      .then(loadTokensPage)
-      .catch(function (err) { alert(err.message); loadTokensPage(); });
+    confirmDialog({
+      title: 'Delete the secret?',
+      message: 'Every link the club site gives out stops working, and nobody can watch your Signed Tokens channels until you make a new secret and the club site starts using it.',
+      confirmText: 'Delete secret', danger: true,
+    }).then(function (ok) {
+      if (!ok) return;
+      api('/api/account/signed-tokens/secret', { method: 'DELETE' })
+        .then(loadTokensPage)
+        .catch(function (err) { showAlert(err.message); loadTokensPage(); });
+    });
   });
 
   document.getElementById('tokens-secret-done-btn').addEventListener('click', function () {
