@@ -26,7 +26,7 @@ const facebookAuth = require('./routes/facebookAuth');
 const facebook = require('./facebook');
 const statsRoutes = require('./routes/stats');
 const geoip = require('./geoip');
-const { requireAuth } = require('./authMiddleware');
+const { requireAuth, requireSiteAdmin } = require('./authMiddleware');
 const { devPinGate } = require('./devPin');
 const { IS_DEV_SITE, withDevBanner, stripDevSiteLinkOnDevSite, stripStatusLinkOnDevSite } = require('./devBanner');
 
@@ -127,7 +127,8 @@ app.get('/api/config', (req, res) => {
 
 // Admin-only download of downloads/load-test.js (see the Stream Test dashboard
 // page) - not under express.static, so it's never reachable without a login.
-app.get('/api/tools/load-test.js', requireAuth, (req, res) => {
+// Site admins only: it sends hundreds of pretend viewers to the live site.
+app.get('/api/tools/load-test.js', requireSiteAdmin, (req, res) => {
   res.download(path.join(__dirname, 'downloads', 'load-test.js'), 'load-test.js');
 });
 

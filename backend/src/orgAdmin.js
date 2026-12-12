@@ -108,7 +108,7 @@ function deleteUser(userId, { mode, toUserId }, actorEmail) {
     if (moved.error) return moved;
     summary = `${moved.moved.length} channel${moved.moved.length === 1 ? '' : 's'} moved to ${target.email}${moved.notes.length ? ` (${moved.notes.join('; ')})` : ''}, then the user was deleted`;
   } else if (mode === 'delete') {
-    if (plan.channels.some((c) => c.busy)) return { error: 'One of their channels is live or starting. Delete them once the stream has finished.' };
+    if (plan.channels.some((c) => c.busy)) return { error: 'One of their channels is live or starting. Delete this user once the stream has finished.' };
     summary = `Deleted with ${plan.channels.length} channel${plan.channels.length === 1 ? '' : 's'} and their stats`;
   } else {
     return { error: 'Choose whether to move or delete their channels.' };

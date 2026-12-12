@@ -62,6 +62,7 @@
   <div id="how-to-use-view" class="hidden">
     <section class="panel step-timeline-panel">
       <p class="step-timeline-intro">What to click, in order, to get a stream onto your website.</p>
+      <p class="step-timeline-intro step-timeline-note">The site's admin sets up your account. If several people run your organisation's channels, each signs in with their own email and sees the same channels, stats and settings. To change who has access, ask the site's admin.</p>
 
       <ol class="step-timeline-steps">
         <li class="step step-right">
@@ -117,7 +118,7 @@
           <span class="step-num">7</span>
           <div class="step-content">
             <h3>Check who's watching</h3>
-            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, IP address and rough location. It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
+            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, rough location and IP address (shortened after 30 days and deleted after 13 months). It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
           </div>
         </li>
         <li class="step step-left">
@@ -236,7 +237,7 @@
         <li class="step step-left">
           <div class="step-content">
             <h3>Stats come from the player checking in</h3>
-            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
+            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. The IP address is shortened after 30 days and deleted after 13 months; the location is kept. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
           </div>
           <span class="step-num">6</span>
           <div class="step-spacer" aria-hidden="true"></div>
@@ -246,7 +247,7 @@
           <span class="step-num">7</span>
           <div class="step-content">
             <h3>Everything runs on one small server</h3>
-            <p>Channel settings, outputs and stats are kept in data files on the same server rather than in a separate database, and sign-in goes through Auth0. There's only this one machine to look after, sized for one organisation rather than a large public site.</p>
+            <p>Channel settings, outputs and stats are kept in data files on the same server rather than in a separate database, and sign-in goes through Auth0. There's only this one machine to look after. Each organisation that uses it has its own account, and its channels and stats are kept separate from everyone else's.</p>
           </div>
         </li>
       </ol>
@@ -569,7 +570,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
           <li>To change it, use <b>Make a new secret</b> under Manage and give the new one to the club site. The old one keeps working for 24 hours so nobody watching is cut off. If the old one may have leaked, press <b>Stop the old secret now</b> once the club site has the new one. Deleting the secret is turned off while a Signed Tokens channel is live or starting.</li>
           <li>Tokens end up in browser history and server logs, which is why they're capped at 12 hours and tied to one channel.</li>
           <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports, and on screen if the channel's corner mark is on, where anyone in the room or in a recording can see it.</li>
-          <li>If a channel uses the corner mark or invisible code, say so in what the club tells members (its privacy notice or terms): that the video is marked with their member number, and that a leaked recording can be traced to their account. The club is responsible for its members' data, so this is the club's to tell them, before they watch.</li>
+          <li>If a channel uses the corner mark or invisible code, say so in what the club tells members (its privacy notice or terms): that the video is marked with their member number, and that a leaked recording can be traced to their account. The club is responsible for its members' data, so it must tell them before they watch.</li>
           <li>The stream's video pieces are locked to each broadcast, and the playlist to a valid token and device, so a copied stream address stops working.</li>
         </ul>
       </section>
@@ -984,7 +985,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
 
     <section class="settings-section">
       <h4>Watermarks</h4>
-      <p class="hint" id="settings-watermark-note">Mark the video with each member's viewer ID, so a leaked recording can be traced. Members can't turn them off.</p>
+      <p class="hint" id="settings-watermark-note">Mark the video with each member's viewer ID, so a leaked recording can be traced. Members can't turn the watermarks off.</p>
       <div class="output-row">
         <div class="output-info">
           <span class="output-name">Corner mark</span>
@@ -1118,7 +1119,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
 <footer class="site-footer">
   &copy; <span id="copyright-year"></span> Ross Mackenzie<span id="footer-last-updated"></span>
   &middot; <a href="https://github.com/bobchomp/rtmpwebplayer/commits/main" target="_blank" rel="noopener">Changelog</a>
-  &middot; <a href="#/stream-test" id="stream-test-btn">Stream test</a>
+  <span class="hidden" id="stream-test-link">&middot; <a href="#/stream-test" id="stream-test-btn">Stream test</a></span>
   &middot; <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
   &middot; <a href="/data-deletion.html" target="_blank" rel="noopener">Deleting your data</a>
   <span id="footer-account"></span>

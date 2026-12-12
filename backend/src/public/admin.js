@@ -37,7 +37,7 @@
     document.getElementById('users-tab').classList.toggle('hidden', tab !== 'users');
     document.getElementById('activity-tab').classList.toggle('hidden', tab !== 'activity');
     document.querySelectorAll('.admin-tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
-    document.title = (tab === 'activity' ? 'Activity' : 'Users') + ' - Admin panel - RTMP Web Player';
+    document.title = (tab === 'activity' ? 'Activity' : 'Users') + ' · Admin panel · RTMP Web Player';
     if (tab === 'activity') loadActivity(); else { loadUsers(); loadLive(); }
   }
   window.addEventListener('hashchange', showTab);

@@ -77,6 +77,8 @@
 
   // What this account may use (set in the admin panel; see /api/me).
   var accountFeatures = { signedTokens: true, youtube: true, facebook: true, publicLink: true };
+  // Site admins (ADMIN_ACCOUNT) also get the admin panel button and Stream test.
+  var isSiteAdmin = false;
 
   // ===================== Popups =====================
   // The dashboard's own confirm and alert, in place of the browser's.
@@ -180,32 +182,36 @@
       detailPollTimer = setInterval(pollLiveStatus, 5000);
       detailQuickTimer = setInterval(quickStatusCheck, 1500);
     } else if (r.view === 'stats') {
-      document.title = 'Stats - RTMP Web Player';
+      document.title = 'Stats · RTMP Web Player';
       statsView.classList.remove('hidden');
       loadStats();
     } else if (r.view === 'tokens') {
-      document.title = 'Signed Tokens - RTMP Web Player';
+      document.title = 'Signed Tokens · RTMP Web Player';
       tokensView.classList.remove('hidden');
       loadTokensPage();
     } else if (r.view === 'tokens-docs') {
-      document.title = 'Signed Tokens documentation - RTMP Web Player';
+      document.title = 'Signed Tokens documentation · RTMP Web Player';
       tokensDocsView.classList.remove('hidden');
       loadTokensDocs();
     } else if (r.view === 'tokens-find') {
-      document.title = 'Find the viewer - RTMP Web Player';
+      document.title = 'Find the viewer · RTMP Web Player';
       tokensFindView.classList.remove('hidden');
       loadFindViewer();
     } else if (r.view === 'how-it-works') {
-      document.title = 'How it works - RTMP Web Player';
+      document.title = 'How it works · RTMP Web Player';
       howItWorksView.classList.remove('hidden');
     } else if (r.view === 'how-to-use') {
-      document.title = 'How to use - RTMP Web Player';
+      document.title = 'How to use · RTMP Web Player';
       howToUseView.classList.remove('hidden');
+    } else if (r.view === 'stream-test' && !isSiteAdmin) {
+      // Stream test is for site admins only.
+      window.location.hash = '#/';
+      return;
     } else if (r.view === 'stream-test') {
-      document.title = 'Stream test - RTMP Web Player';
+      document.title = 'Stream test · RTMP Web Player';
       streamTestView.classList.remove('hidden');
     } else {
-      document.title = 'Channels - RTMP Web Player';
+      document.title = 'Channels · RTMP Web Player';
       listView.classList.remove('hidden');
       loadChannelList();
       listRefreshTimer = setInterval(loadChannelList, 10000);
@@ -423,7 +429,7 @@
     statsPlatformsRefreshBtn.addEventListener('click', function () {
       statsPlatformsRefreshBtn.disabled = true;
       statsPlatformsStatusText.classList.remove('error');
-      statsPlatformsStatusText.textContent = 'Asking YouTube and Facebook for the latest views...';
+      statsPlatformsStatusText.textContent = 'Asking YouTube and Facebook for the latest views\u2026';
       api('/api/stats/platforms/refresh', { method: 'POST' })
         .then(function (result) {
           var when = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -1669,7 +1675,7 @@
   function renderChannelDetail(channel) {
     var isEditingName = detailNameInput.classList.contains('hidden') === false;
     if (!isEditingName) detailName.textContent = channel.name;
-    document.title = channel.name + ' - RTMP Web Player';
+    document.title = channel.name + ' · RTMP Web Player';
 
     var rtmpUrl = 'rtmp://' + config.rtmpHost + ':' + config.rtmpPort + '/live';
     detailRtmpUrl.value = rtmpUrl;
@@ -2700,7 +2706,7 @@
         '    goes live by itself.',
         '',
         'A new secret: the old one still works for 24 h (or until stopped early).',
-        'Deleting the secret invalidates all existing tokens.'
+        'Deleting the secret stops every existing token working.'
       ].join('\n');
     }).catch(function (err) { showAlert(err.message); });
   }
@@ -2816,7 +2822,9 @@
     if (data.authenticated) {
       accountFeatures = data.features || accountFeatures;
       document.getElementById('footer-account').textContent = '\u00b7 Signed in as ' + data.email;
-      document.getElementById('admin-panel-btn').classList.toggle('hidden', !data.isSiteAdmin);
+      isSiteAdmin = !!data.isSiteAdmin;
+      document.getElementById('admin-panel-btn').classList.toggle('hidden', !isSiteAdmin);
+      document.getElementById('stream-test-link').classList.toggle('hidden', !isSiteAdmin);
       // A site admin viewing as this user: a banner, and the way back.
       if (data.viewedBy) {
         var banner = document.createElement('div');
