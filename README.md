@@ -62,7 +62,7 @@ Edit `.env`:
 - `PUBLIC_HOST` - your domain (e.g. `stream.example.com`), or the server's
   IP for local testing without HTTPS.
 - `AUTH0_DOMAIN` / `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` / `AUTH0_CALLBACK_URL`
-  / `ADMIN_EMAIL` - your dashboard login, via Auth0 rather than a local
+  / `ADMIN_ACCOUNT` - your dashboard login, via Auth0 rather than a local
   password - see "Setting up Auth0 login" below for how to get these.
 - `SESSION_SECRET` / `WEBHOOK_SECRET` - generate each with:
   ```bash
@@ -73,7 +73,7 @@ Edit `.env`:
 
 The dashboard has no password of its own - logging in means signing in
 through [Auth0](https://auth0.com) (a free-tier identity provider), which
-confirms who you are; the app then checks that email against `ADMIN_EMAIL`
+confirms who you are; the app then checks that email is in its user list
 before letting you in. This means your actual login security (2FA, breach
 detection, etc.) is whatever Auth0 - or the Google/GitHub/etc. account you
 sign in with through it - provides, rather than a password this app has to
@@ -100,36 +100,36 @@ protect on its own.
    connection is enabled by default, or you can enable a Google/GitHub
    social connection instead if you'd rather not create a separate password
    at all.
-8. Set `ADMIN_EMAIL` in `.env` to the email address of the account you'll
-   actually sign in with - or several, comma-separated
-   (`you@example.com,them@example.com`), one per account (see "Accounts"
-   below). This is the real gatekeeper - Auth0 only confirms
-   an email is genuinely yours (via `email_verified`), this app is what
-   decides that email is allowed in at all. Anyone else who successfully
-   authenticates through Auth0 (a different Google account, a new
-   Username-Password signup, etc.) gets rejected after that check.
+8. Set `ADMIN_ACCOUNT` in `.env` to the email address you'll sign in with
+   (comma-separate several). These are the site admins: they get an
+   account the first time they sign in, and can open the admin panel at
+   `/admin` to add everyone else (see "Accounts" below). This is the real
+   gatekeeper - Auth0 only confirms an email is genuinely yours (via
+   `email_verified`), this app is what decides that email is allowed in at
+   all. Anyone else who successfully authenticates through Auth0 (a
+   different Google account, a new Username-Password signup, etc.) gets
+   rejected unless a site admin has added them.
 
 ### Accounts
 
-Each address in `ADMIN_EMAIL` is its own, fully separate account. An
-account only ever sees its own channels, and the stats, exports and
+Each user belongs to an organisation, and each organisation is its own,
+fully separate account. An account only ever sees its own channels, and the stats, exports and
 YouTube/Facebook connections that belong to them - another account's channels
 don't appear anywhere, and asking for one by its ID gets "not found". The
 dashboard footer shows which account you're signed in as. Embed players,
 share links and RTMP ingest are public per channel and work the same for
 every account.
 
-To add an account, create its login in Auth0 (**User Management → Users →
-Create User**, then have the person verify their email), append its address
-to `ADMIN_EMAIL`, and redeploy the backend. It starts empty. Removing an
-address from `ADMIN_EMAIL` locks that account out but keeps its data, which
-comes back if the address is re-added. An account is identified by its
-email, so changing someone's address means their data stays with the old
-one.
+To add someone, a site admin opens **Users → Add user** in the admin panel
+at `/admin`, picks or creates their organisation, and can create their
+Auth0 login there too (with a password, or a link for them to choose their
+own, which the app can email to them - see `RESEND_API_KEY` in
+`.env.example`). A new organisation starts empty. Disabling a user in the
+admin panel signs them out at once and keeps their data.
 
-Data from before accounts existed (channels and stats) belongs to the **first** address in `ADMIN_EMAIL`,
-assigned automatically the first time the app starts. Keep your own address
-first.
+Installs from before the user list existed had an `ADMIN_EMAIL` setting;
+its accounts were moved into the user list automatically, and it's no
+longer used.
 
 ## 3. Run it
 
@@ -691,7 +691,7 @@ actually the command you reach for.
 - Keep `AUTH0_CLIENT_SECRET` out of version control the same as any other
   secret in `.env` - it's what proves this app's server (not just anyone who
   knows your `AUTH0_CLIENT_ID`) is the one completing the login. Double
-  check `ADMIN_EMAIL` is exactly the account you intend, and consider
+  check `ADMIN_ACCOUNT` is exactly the account you intend, and consider
   turning on multi-factor authentication for it in Auth0's dashboard under
   **Security → Multi-factor Auth**.
 - `SESSION_SECRET` and `WEBHOOK_SECRET` should be long random values (the
