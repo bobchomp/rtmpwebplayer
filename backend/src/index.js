@@ -2,6 +2,8 @@ require('dotenv').config();
 
 // Before any other module loads, so everything reads the migrated ownership.
 require('./accounts').migrateOwnership();
+// The first time: ADMIN_EMAIL's accounts move into the user list (users.js).
+require('./users').migrateFromAdminEmail();
 
 const express = require('express');
 const session = require('express-session');
@@ -15,6 +17,8 @@ const channelRoutes = require('./routes/channels');
 const rtmpHooks = require('./routes/rtmpHooks');
 const hlsProxy = require('./routes/hlsProxy');
 const embed = require('./routes/embed');
+const tokenAccount = require('./routes/tokenAccount');
+const play = require('./routes/play');
 const watch = require('./routes/watch');
 const youtubeAuth = require('./routes/youtubeAuth');
 const youtube = require('./youtube');
@@ -22,7 +26,7 @@ const facebookAuth = require('./routes/facebookAuth');
 const facebook = require('./facebook');
 const statsRoutes = require('./routes/stats');
 const geoip = require('./geoip');
-const { requireAuth } = require('./authMiddleware');
+const { requireAuth, requireSiteAdmin } = require('./authMiddleware');
 const { devPinGate } = require('./devPin');
 const { IS_DEV_SITE, withDevBanner, stripDevSiteLinkOnDevSite, stripStatusLinkOnDevSite } = require('./devBanner');
 
@@ -33,6 +37,9 @@ if (!SESSION_SECRET || SESSION_SECRET === 'change-me') {
   console.error('SESSION_SECRET is missing or still "change-me" - set it in .env (openssl rand -hex 32).');
   process.exit(1);
 }
+
+// Encrypts credentials an older version left unencrypted in db.json.
+require('./db').encryptStoredCredentials();
 
 const app = express();
 app.set('trust proxy', 1);
@@ -120,13 +127,17 @@ app.get('/api/config', (req, res) => {
 
 // Admin-only download of downloads/load-test.js (see the Stream Test dashboard
 // page) - not under express.static, so it's never reachable without a login.
-app.get('/api/tools/load-test.js', requireAuth, (req, res) => {
+// Site admins only: it sends hundreds of pretend viewers to the live site.
+app.get('/api/tools/load-test.js', requireSiteAdmin, (req, res) => {
   res.download(path.join(__dirname, 'downloads', 'load-test.js'), 'load-test.js');
 });
 
 app.use('/api', authRoutes);
 app.use('/auth', auth0Routes);
 app.use('/api/channels', channelRoutes);
+app.use('/api/account/signed-tokens', tokenAccount);
+app.use('/api/admin', require('./routes/admin'));
+app.use('/api/play', play);
 app.use('/api/rtmp', rtmpHooks);
 app.use('/api/youtube', youtubeAuth);
 app.use('/api/facebook', facebookAuth);
@@ -146,6 +157,7 @@ function loadHtmlPage(filename) {
 const homepageHtml = stripStatusLinkOnDevSite(stripDevSiteLinkOnDevSite(loadHtmlPage('index.html')));
 const dashboardHtml = stripStatusLinkOnDevSite(loadHtmlPage('dashboard.html'));
 const loginHtml = loadHtmlPage('login.html');
+const adminHtml = loadHtmlPage('admin.html');
 const privacyHtml = loadHtmlPage('privacy.html');
 
 // These pages (and every static asset under PUBLIC_DIR, below) change on
@@ -167,6 +179,9 @@ app.get('/', (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(
 // (not folded into the dashboard) so it's a real page of its own rather than
 // a view swapped in by client-side JS.
 app.get(['/dashboard', '/dashboard/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(dashboardHtml));
+
+// The admin panel, for the site admins in ADMIN_ACCOUNT (its API checks).
+app.get(['/admin', '/admin/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(adminHtml));
 
 app.get(['/login', '/login/'], (req, res) => res.type('html').set('Cache-Control', NO_CACHE).send(loginHtml));
 

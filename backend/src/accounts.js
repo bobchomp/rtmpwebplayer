@@ -52,12 +52,15 @@ function stampOwnerInFile(file, key, ownerFor) {
 // channels isn't orphaned.
 function migrateOwnership() {
   const primary = primaryAccount();
+  const db = readDb();
   if (!primary) {
-    console.warn('[accounts] ADMIN_EMAIL is empty - skipping ownership migration.');
+    // Only matters for data from before accounts existed.
+    if (Object.values(db.channels || {}).some((c) => !c.owner)) {
+      console.warn('[accounts] ADMIN_EMAIL is empty - skipping ownership migration.');
+    }
     return;
   }
 
-  const db = readDb();
   let channelCount = 0;
   Object.values(db.channels || {}).forEach((channel) => {
     if (!channel.owner) {

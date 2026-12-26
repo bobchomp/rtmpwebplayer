@@ -35,6 +35,16 @@
       <!-- status-link:end -->
       <a href="#/" id="channels-btn" class="secondary">Channels</a>
       <a href="#/stats" id="stats-btn" class="secondary">Stats</a>
+      <div class="help-menu hidden" id="tokens-menu">
+        <button type="button" id="tokens-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
+          Signed Tokens <span class="help-menu-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="help-menu-panel hidden" id="tokens-menu-panel" role="menu">
+          <a href="#/signed-tokens" role="menuitem">Manage</a>
+          <a href="#/signed-tokens/find" role="menuitem">Find the viewer</a>
+          <a href="#/signed-tokens/docs" role="menuitem">Documentation</a>
+        </div>
+      </div>
       <div class="help-menu">
         <button type="button" id="help-menu-btn" class="secondary" aria-haspopup="true" aria-expanded="false">
           Help <span class="help-menu-caret" aria-hidden="true">&#9662;</span>
@@ -44,6 +54,7 @@
           <a href="#/how-to-use" id="how-to-use-btn" role="menuitem">How to use</a>
         </div>
       </div>
+      <a href="/admin" id="admin-panel-btn" class="secondary hidden">Admin panel</a>
       <button id="logout-btn" class="secondary">Log out</button>
     </div>
   </header>
@@ -51,6 +62,7 @@
   <div id="how-to-use-view" class="hidden">
     <section class="panel step-timeline-panel">
       <p class="step-timeline-intro">What to click, in order, to get a stream onto your website.</p>
+      <p class="step-timeline-intro step-timeline-note">The site's admin sets up your account. If several people run your organisation's channels, each signs in with their own email and sees the same channels, stats and settings. To change who has access, ask the site's admin.</p>
 
       <ol class="step-timeline-steps">
         <li class="step step-right">
@@ -106,7 +118,7 @@
           <span class="step-num">7</span>
           <div class="step-content">
             <h3>Check who's watching</h3>
-            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, IP address and rough location. It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
+            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, rough location and IP address (shortened after 30 days and deleted after 13 months). It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
           </div>
         </li>
         <li class="step step-left">
@@ -225,7 +237,7 @@
         <li class="step step-left">
           <div class="step-content">
             <h3>Stats come from the player checking in</h3>
-            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
+            <p>While someone watches on your website, their player checks in with the backend every so often. The backend records their IP address, a rough location worked out from it, and whether they're on a phone or computer. The IP address is shortened after 30 days and deleted after 13 months; the location is kept. Viewers never sign in, so there are no names. YouTube and Facebook views come from those services themselves. While you're live, the number watching on each output is also saved once a minute for the channel page's Viewers graph.</p>
           </div>
           <span class="step-num">6</span>
           <div class="step-spacer" aria-hidden="true"></div>
@@ -235,11 +247,356 @@
           <span class="step-num">7</span>
           <div class="step-content">
             <h3>Everything runs on one small server</h3>
-            <p>Channel settings, outputs and stats are kept in data files on the same server rather than in a separate database, and sign-in goes through Auth0. There's only this one machine to look after, sized for one organisation rather than a large public site.</p>
+            <p>Channel settings, outputs and stats are kept in data files on the same server rather than in a separate database, and sign-in goes through Auth0. There's only this one machine to look after. Each organisation that uses it has its own account, and its channels and stats are kept separate from everyone else's.</p>
           </div>
         </li>
       </ol>
     </section>
+  </div>
+
+  <div id="tokens-view" class="hidden">
+    <p class="info-banner">Your club site's server signs a token for each member it lets in, and puts it in the player link. Only links with a valid token play.</p>
+
+    <section class="panel tokens-panel">
+      <h3>Channels</h3>
+      <p class="hint">Channels whose Your website output uses Signed Tokens. The club site needs the channel ID for each token and player link.</p>
+      <div id="tokens-channel-list"></div>
+      <p class="hint hidden" id="tokens-channel-empty">None yet. On a channel's page, switch Your website to Signed Tokens.</p>
+    </section>
+
+    <section class="panel tokens-panel">
+      <h3>Signing secret</h3>
+      <p class="hint">The club site's server signs tokens with this. Keep it on the server: never put it in a web page.</p>
+      <div class="tokens-secret-row">
+        <span id="tokens-secret-status"></span>
+        <button type="button" id="tokens-secret-btn">Create secret</button>
+        <button type="button" class="secondary danger hidden" id="tokens-secret-delete-btn">Delete secret</button>
+      </div>
+      <div class="tokens-previous hidden" id="tokens-previous">
+        <span id="tokens-previous-text"></span>
+        <button type="button" class="secondary danger" id="tokens-previous-stop-btn">Stop the old secret now</button>
+      </div>
+      <p class="hint hidden" id="tokens-secret-live"></p>
+    </section>
+
+    <section class="panel tokens-panel">
+      <h3>Club site</h3>
+      <div class="tokens-settings">
+        <p class="tokens-warning hidden" id="tokens-domains-warning">No domains saved yet, so the player won't appear on any website. Add the club site's domain below and press Save.</p>
+        <label>Domains the player may appear on
+          <span class="hint">Just the domain, without https://. Separate several with commas.</span>
+          <textarea class="prose-textarea" id="tokens-domains-input" rows="2" placeholder="For example: clubtv.example.com"></textarea>
+        </label>
+        <label>Club site link
+          <span class="hint">Where the refusal message's button takes people.</span>
+          <input type="text" id="tokens-site-url-input" placeholder="For example: https://clubtv.example.com">
+        </label>
+        <label>Message for anyone watching without a valid token
+          <textarea class="prose-textarea" id="tokens-refusal-input" rows="2" maxlength="500"></textarea>
+        </label>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="tokens-settings-status"></span>
+          <button type="button" id="tokens-settings-save-btn">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="hint tokens-docs-pointer">Instructions for the club site's developer are under <b>Signed Tokens → Documentation</b>.</p>
+  </div>
+
+  <div id="tokens-find-view" class="hidden">
+    <p class="info-banner">Found a recording of one of your streams somewhere it shouldn't be? Add some stills from it, and this page works out which member's player it came from. It needs the channel's <b>Invisible code</b> to have been on (the channel's Settings) when it was streamed.</p>
+
+    <section class="panel tokens-panel">
+      <h3>The recording</h3>
+      <div class="tokens-settings">
+        <div class="find-row">
+          <label>Channel
+            <select id="find-channel"></select>
+          </label>
+          <label>Watched from
+            <input type="date" id="find-from">
+          </label>
+          <label>to
+            <input type="date" id="find-to">
+          </label>
+        </div>
+        <label class="find-drop" id="find-drop">
+          <input type="file" id="find-files" accept="image/*,video/*" multiple>
+          <span><b>Add stills or a short clip</b><br>Drop them here, or click to choose. Screenshots from a few different moments work better than one.</span>
+        </label>
+        <p class="hint find-tip">Crop each still to just the video picture first: no website, black bars or other windows around it.</p>
+        <div class="find-thumbs" id="find-thumbs"></div>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="find-status"></span>
+          <button type="button" class="secondary hidden" id="find-clear-btn">Clear</button>
+          <button type="button" id="find-btn" disabled>Find the viewer</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel tokens-panel hidden" id="find-result">
+      <h3 id="find-result-title"></h3>
+      <p class="hint" id="find-result-text"></p>
+      <div id="find-result-plays"></div>
+    </section>
+
+    <section class="panel tokens-panel hidden" id="find-corner">
+      <h3>Corner close-up</h3>
+      <p class="hint">The top-right corner of the first still, with the contrast turned right up. If the channel's corner mark was on, the viewer ID may be readable here.</p>
+      <canvas id="find-corner-canvas"></canvas>
+    </section>
+  </div>
+
+  <div id="tokens-docs-view" class="hidden">
+    <div class="tokens-docs docs-page">
+      <section class="panel">
+        <h2>Signed Tokens: documentation</h2>
+        <p>Signed Tokens let a channel's stream be watched only by people your own website lets in, such as paying members of a club. Your website's server makes a short <b>signed token</b> for each member and puts it in the player link. The player checks the token and plays, or explains why it can't.</p>
+        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here: there is no API to call.</p>
+        <ul>
+          <li><b>One shared secret</b>, kept on the club site's server.</li>
+          <li><b>One token per member per page load</b>, signed with that secret (a standard JWT, HS256).</li>
+          <li><b>One iframe</b> on the match page, with the token in its link.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Your values</h3>
+        <p>These are filled in from this account, and used in the code samples below.</p>
+        <table class="tokens-fields">
+          <tbody>
+            <tr><td>Player address</td><td><code class="docs-base"></code></td></tr>
+            <tr><td>Channel IDs</td><td id="docs-channels"></td></tr>
+            <tr><td>Allowed domains</td><td id="docs-domains"></td></tr>
+            <tr><td>Signing secret</td><td id="docs-secret"></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>How it works</h3>
+        <ol>
+          <li>A member opens a match page on the club site.</li>
+          <li>The club site's server checks they're allowed to watch (signed in, paid). If not, it doesn't show the player.</li>
+          <li>If they are, it makes a token saying who they are, which channel, and until when, signed with the secret.</li>
+          <li>The page shows the player in an iframe, with the token in the link.</li>
+          <li>The player checks the token's signature, channel and expiry, and that the page around it is on one of the allowed domains. If all is well it plays; otherwise it shows a message.</li>
+          <li>While it plays, the player keeps checking in. If the same member opens the stream somewhere else, or the token runs out, it stops and says why.</li>
+        </ol>
+        <p>The club site never calls this app, and this app never calls the club site. They share only the secret.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Setting up</h3>
+        <h4>On this dashboard</h4>
+        <ol>
+          <li>On the channel's page, switch <b>Your website</b> to <b>Signed Tokens</b>.</li>
+          <li>Open <b>Signed Tokens → Manage</b>. Copy the channel's ID.</li>
+          <li>Under <b>Club site</b>, add the club site's domain (just the domain, without <code>https://</code>) and its link, check the message, and press <b>Save</b>.</li>
+          <li>Under <b>Signing secret</b>, press <b>Create secret</b> and copy it. It's shown once.</li>
+        </ol>
+        <h4>On the club site's server</h4>
+        <ol>
+          <li>Store the secret and channel ID as server settings, for example environment variables <code>RWP_TOKEN_SECRET</code> and <code>RWP_CHANNEL_ID</code>. Never put the secret in a web page or in code that runs in the browser.</li>
+          <li>On each match page, after checking the member may watch, make a token (below) and show the player with it.</li>
+          <li>Open the page as a member and check the player appears. If it doesn't, see <b>Troubleshooting</b> at the end.</li>
+        </ol>
+      </section>
+
+      <section class="panel">
+        <h3>The token</h3>
+        <p>A token is a <a href="https://www.rfc-editor.org/rfc/rfc7519" target="_blank" rel="noopener">JSON Web Token (JWT)</a> in its usual compact form: three base64url parts separated by dots. It must be signed with <b>HS256</b> (HMAC with SHA-256) using the signing secret exactly as copied. Its header is <code>{"alg":"HS256","typ":"JWT"}</code>; any other algorithm is refused.</p>
+        <table class="tokens-fields">
+          <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td><code>sub</code></td><td>string</td><td>Yes</td><td>The club's ID for the member, 1 to 100 characters. Use a member number or account ID, never a name or email. Shown as <b>Viewer ID</b> in Stats, used for the one-device rule, and shown faintly on the video when the channel's corner mark is on.</td></tr>
+            <tr><td><code>ch</code></td><td>string</td><td>Yes</td><td>The channel ID. Must match the channel in the player link.</td></tr>
+            <tr><td><code>exp</code></td><td>number</td><td>Yes</td><td>When the token stops working, in Unix seconds (seconds since 1 January 1970, UTC).</td></tr>
+            <tr><td><code>iat</code></td><td>number</td><td>No</td><td>When the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
+            <tr><td><code>match</code></td><td>string</td><td>No</td><td>The match's name, up to 200 characters, shown as <b>Match</b> in Stats. Without it, Stats groups a member's viewing by broadcast instead.</td></tr>
+          </tbody>
+        </table>
+        <p>Other fields are ignored. An example of what a token holds (decoded):</p>
+        <pre><code>{
+  "sub": "member-10482",
+  "ch": "<span class="docs-channel"></span>",
+  "match": "Club vs Rivals FC",
+  "iat": 1797000000,
+  "exp": 1797021600
+}</code></pre>
+        <h4>What the player checks</h4>
+        <p>A token is accepted only if all of these are true:</p>
+        <ol>
+          <li>It's three base64url parts and no longer than 4,096 characters.</li>
+          <li>The header's <code>alg</code> is <code>HS256</code>, and the signature matches the account's current secret.</li>
+          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters.</li>
+          <li><code>ch</code> is the channel in the player link.</li>
+          <li>It lasts no more than <b>12 hours</b>: <code>exp</code> is at most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</li>
+          <li><code>iat</code>, if present, isn't more than a minute in the future.</li>
+          <li><code>exp</code> hasn't passed. One minute's allowance is given either way for the two servers' clocks being slightly out.</li>
+        </ol>
+        <p>Making a new secret keeps the old one working for 24 hours, so tokens signed with either are accepted while the club site switches over. Stopping the old secret early, or deleting the secret, stops every token signed with it straight away.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Making a token</h3>
+        <p>Make a fresh token each time a member opens the match page. Each example builds the player link for one member and one match.</p>
+
+        <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
+        <pre><code>import jwt from 'jsonwebtoken'; // npm install jsonwebtoken
+
+const BASE = '<span class="docs-base"></span>';
+const CHANNEL_ID = process.env.RWP_CHANNEL_ID;
+
+export function playerUrl(member, match) {
+  const now = Math.floor(Date.now() / 1000);
+  const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
+  // From kick-off, not from now, and never more than 12 hours.
+  const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
+  const token = jwt.sign(
+    { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp },
+    process.env.RWP_TOKEN_SECRET,
+    { algorithm: 'HS256' }
+  );
+  return `${BASE}/embed/${CHANNEL_ID}?token=${token}`;
+}</code></pre>
+
+        <h4>Node.js, with no library</h4>
+        <pre><code>import crypto from 'node:crypto';
+
+const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+export function signToken(claims, secret) {
+  const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
+  const signature = crypto.createHmac('sha256', secret).update(body).digest('base64url');
+  return `${body}.${signature}`;
+}</code></pre>
+
+        <h4>Python, with <code>PyJWT</code></h4>
+        <pre><code>import os, time
+import jwt  # pip install PyJWT
+
+BASE = "<span class="docs-base"></span>"
+CHANNEL_ID = os.environ["RWP_CHANNEL_ID"]
+
+def player_url(member_id, match_title, kickoff_unix):
+    now = int(time.time())
+    exp = min(kickoff_unix + 4 * 3600, now + 12 * 3600)
+    token = jwt.encode(
+        {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "iat": now, "exp": exp},
+        os.environ["RWP_TOKEN_SECRET"],
+        algorithm="HS256",
+    )
+    return f"{BASE}/embed/{CHANNEL_ID}?token={token}"</code></pre>
+
+        <h4>PHP, with <code>firebase/php-jwt</code></h4>
+        <pre><code>use Firebase\JWT\JWT; // composer require firebase/php-jwt
+
+$base = '<span class="docs-base"></span>';
+$channelId = getenv('RWP_CHANNEL_ID');
+$now = time();
+$exp = min($kickoffUnix + 4 * 3600, $now + 12 * 3600);
+$token = JWT::encode([
+    'sub' => (string) $memberId,
+    'ch' => $channelId,
+    'match' => $matchTitle,
+    'iat' => $now,
+    'exp' => $exp,
+], getenv('RWP_TOKEN_SECRET'), 'HS256');
+$playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
+        <p>Any other language works the same way: use a well-known JWT library, choose HS256, and sign the fields above with the secret.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Choosing the expiry</h3>
+        <p>A token works from the moment it's made until <code>exp</code>. It knows nothing about the stream: the player shows the offline thumbnail before the stream starts, goes live by itself, and stops when the token runs out, wherever the match has got to.</p>
+        <ul>
+          <li>Set <code>exp</code> from the <b>kick-off time</b>, not from now. Kick-off plus 4 hours covers a late start, extra time and penalties.</li>
+          <li>Cap it at <b>12 hours from now</b>, or the token is refused. A page opened more than 8 hours before kick-off then gets a shorter token; the member just reloads the page nearer the time.</li>
+          <li>Don't make tokens shorter than the match to save effort: a token that runs out mid-match stops the stream with "Your access to this stream has ended".</li>
+        </ul>
+        <p>Example: kick-off at 15:00. A member opens the page at 13:30 and gets a token lasting until 19:00. The stream runs from 14:50 to 17:00, and the token never gets in the way.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Showing the player</h3>
+        <p>Put the player link in an iframe on the match page:</p>
+        <pre><code id="docs-iframe"></code></pre>
+        <ul>
+          <li>The page must be served over <b>https</b>, from one of the allowed domains under <b>Manage → Club site</b>. On any other site the browser refuses to show the player.</li>
+          <li><code>allow="autoplay *; fullscreen *"</code> lets the player go full screen and start sound after a tap. Keep the <code>*</code>s: some website plugins load iframes in a way that otherwise blocks full screen.</li>
+          <li>Make a new token each time the page loads. Don't cache the page with the token in it, and don't email or share player links: each one is for one member.</li>
+          <li>A token is URL-safe as it is; it doesn't need encoding.</li>
+          <li>A player link opened on its own in a browser tab is refused. It only works inside the club site's page.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>One device at a time</h3>
+        <p>Each member can watch a channel on one device at a time. The newest device wins:</p>
+        <ol>
+          <li>Each time the player opens with a valid token, that page becomes the member's current one for the channel. Two tabs on the same computer count as two devices.</li>
+          <li>Any older page for the same member and channel stops within about 5 seconds, and says: "This match is now playing on another device signed in to your account, so it has stopped here. Your account can watch on one device at a time."</li>
+          <li>It offers a <b>Watch here instead</b> button, which takes the stream back (stopping the other device the same way).</li>
+        </ol>
+        <p>The member is identified by <code>sub</code>, so give each member the same <code>sub</code> every time, and different members different ones. Nothing is needed on the club site for this. If this app's server restarts, the first device to check in afterwards carries on.</p>
+      </section>
+
+      <section class="panel">
+        <h3>What viewers see</h3>
+        <table class="tokens-fields">
+          <thead><tr><th>Situation</th><th>The player shows</th></tr></thead>
+          <tbody>
+            <tr><td>Valid token, before the stream starts</td><td>The offline thumbnail. It goes live by itself.</td></tr>
+            <tr><td>Valid token, stream live</td><td>The live thumbnail and play button.</td></tr>
+            <tr><td>No token, a bad signature, the wrong channel, or lasting over 12 hours</td><td>The message under <b>Manage → Club site</b>, with a button to the club site link.</td></tr>
+            <tr><td>Expired token, when opened or while playing</td><td>"Your access to this stream has ended. Go back to the club site to watch again." with a link back.</td></tr>
+            <tr><td>Same member opens it elsewhere</td><td>The one-device message and <b>Watch here instead</b>.</td></tr>
+            <tr><td>Page not on an allowed domain</td><td>Nothing: the browser blocks the frame.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>Stats</h3>
+        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns. The CSV, Excel and PDF exports include the same columns. Only viewers with a valid token and the current device are counted.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Security</h3>
+        <ul>
+          <li>Anyone with the secret can make tokens. Keep it only in the club site's server settings, never in a web page, browser code, an app or a public repository.</li>
+          <li>To change it, use <b>Make a new secret</b> under Manage and give the new one to the club site. The old one keeps working for 24 hours so nobody watching is cut off. If the old one may have leaked, press <b>Stop the old secret now</b> once the club site has the new one. Deleting the secret is turned off while a Signed Tokens channel is live or starting.</li>
+          <li>Tokens end up in browser history and server logs, which is why they're capped at 12 hours and tied to one channel.</li>
+          <li>Use a member number for <code>sub</code>, not personal details: it appears in Stats and exports, and on screen if the channel's corner mark is on, where anyone in the room or in a recording can see it.</li>
+          <li>If a channel uses the corner mark or invisible code, say so in what the club tells members (its privacy notice or terms): that the video is marked with their member number, and that a leaked recording can be traced to their account. The club is responsible for its members' data, so it must tell them before they watch.</li>
+          <li>The stream's video pieces are locked to each broadcast, and the playlist to a valid token and device, so a copied stream address stops working.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Troubleshooting</h3>
+        <table class="tokens-fields">
+          <thead><tr><th>What happens</th><th>Likely cause</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td>The player area is blank or the browser says it refused to connect</td><td>The page isn't on an allowed domain, or isn't https</td><td>Add the exact domain (with or without <code>www.</code>, as used) under Manage → Club site, and Save.</td></tr>
+            <tr><td>The club message shows for a member who has paid</td><td>The secret doesn't match (it was replaced, or copied wrongly), the channel ID is wrong, or the token lasts over 12 hours</td><td>Copy the secret and channel ID again; check <code>exp</code> is within 12 hours.</td></tr>
+            <tr><td>"Your access to this stream has ended" too early</td><td><code>exp</code> set from now rather than kick-off, or the club server's clock is wrong</td><td>Set <code>exp</code> from kick-off; check the server's clock.</td></tr>
+            <tr><td>The stream stops by itself with the one-device message</td><td>The same <code>sub</code> opened it somewhere else, including another tab</td><td>Expected. Give each member their own <code>sub</code>.</td></tr>
+            <tr><td>Different members knock each other off</td><td>They share a <code>sub</code></td><td>Use a unique ID per member.</td></tr>
+            <tr><td>A player link plays when opened directly</td><td>You're signed in to this dashboard as the channel's owner</td><td>Expected for the owner. Test in a private window.</td></tr>
+            <tr><td>Nothing plays, no message</td><td>The stream isn't live yet</td><td>The player goes live by itself once streaming starts.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel">
+        <h3>Quick reference for AI assistants</h3>
+        <p>A compact specification for generating the club site's integration.</p>
+        <pre><code id="docs-spec"></code></pre>
+      </section>
+    </div>
   </div>
 
   <div id="stats-view" class="hidden">
@@ -284,6 +641,8 @@
               <th>Title</th>
               <th>Description</th>
               <th>Platform</th>
+              <th class="stats-col-viewer-cols">Viewer ID</th>
+              <th class="stats-col-viewer-cols">Match</th>
               <th>Views</th>
               <th>Peak Live</th>
               <th>Avg Live</th>
@@ -365,6 +724,7 @@
             <h3>Outputs</h3>
             <div class="outputs-panel-header-buttons">
               <button class="secondary" id="website-html-btn">Website HTML</button>
+              <button class="secondary" id="channel-settings-btn">Settings</button>
               <button class="secondary" id="edit-metadata-btn">Edit title &amp; description</button>
               <button class="secondary" id="add-output-btn">+ Add output</button>
             </div>
@@ -390,6 +750,10 @@
               <span class="output-name">Your website<span class="viewer-pill hidden" id="detail-website-viewers"></span></span>
               <span class="hint" id="detail-website-hint"></span>
             </div>
+            <select id="detail-website-mode" aria-label="How your website shows the stream">
+              <option value="html">HTML</option>
+              <option value="tokens">Signed Tokens</option>
+            </select>
             <label class="switch">
               <input type="checkbox" id="detail-website-toggle">
               <span class="switch-track"></span>
@@ -483,6 +847,8 @@
     <td class="stats-col-title"></td>
     <td class="stats-col-description"></td>
     <td class="stats-col-platform"></td>
+    <td class="stats-col-viewer-cols stats-col-viewer"></td>
+    <td class="stats-col-viewer-cols stats-col-match"></td>
     <td class="stats-col-views"></td>
     <td class="stats-col-peak"></td>
     <td class="stats-col-avg"></td>
@@ -551,6 +917,17 @@
 </div>
 
 
+<div id="dialog-backdrop" class="modal-backdrop dialog-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-message">
+  <div class="modal-box dialog-box">
+    <h3 id="dialog-title"></h3>
+    <p id="dialog-message" class="dialog-message"></p>
+    <div class="modal-actions">
+      <button type="button" class="secondary" id="dialog-cancel-btn">Cancel</button>
+      <button type="button" id="dialog-ok-btn">OK</button>
+    </div>
+  </div>
+</div>
+
 <div id="facebook-page-modal-backdrop" class="modal-backdrop hidden">
   <div class="modal-box">
     <h3>Which Facebook Page?</h3>
@@ -572,6 +949,72 @@
     </div>
     <div class="modal-actions">
       <button class="secondary" id="website-html-close-btn">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="tokens-secret-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box modal-box-wide">
+    <h3>Your signing secret</h3>
+    <p class="hint">Copy it now and put it in the club site's server settings. You won't be able to see it again: if it's lost, make a new one.</p>
+    <div class="copy-row">
+      <input type="text" id="tokens-secret-value" readonly>
+      <button type="button" class="copy-btn" data-target="tokens-secret-value">Copy</button>
+    </div>
+    <div class="modal-actions">
+      <button type="button" id="tokens-secret-done-btn">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="channel-settings-modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal-box modal-box-wide channel-settings-box">
+    <h3>Channel settings</h3>
+
+    <section class="settings-section">
+      <h4>Blocked countries</h4>
+      <p class="hint">Viewers in these countries can't watch this channel, on your website or the Public Link. Choosing United Kingdom also blocks the Isle of Man, Jersey and Guernsey. Location comes from the viewer's internet address, so a VPN can get round it.</p>
+      <div class="country-chips" id="settings-country-chips"></div>
+      <select id="settings-country-add" aria-label="Add a country">
+        <option value="">Add a country…</option>
+      </select>
+      <label>Message for blocked viewers
+        <textarea class="prose-textarea" id="settings-country-message" rows="2" maxlength="300"></textarea>
+      </label>
+    </section>
+
+    <section class="settings-section">
+      <h4>Watermarks</h4>
+      <p class="hint" id="settings-watermark-note">Mark the video with each member's viewer ID, so a leaked recording can be traced. Members can't turn the watermarks off.</p>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Corner mark</span>
+          <span class="hint">The viewer ID, faint, in the top-right corner.</span>
+        </div>
+        <select id="settings-watermark-strength" aria-label="Corner mark strength">
+          <option value="standard">Standard (9%)</option>
+          <option value="subtle">Subtle (5%)</option>
+        </select>
+        <label class="switch">
+          <input type="checkbox" id="settings-watermark-corner" aria-label="Corner mark">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Invisible code</span>
+          <span class="hint">An invisible pattern read by Signed Tokens → Find the viewer.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-watermark-code" aria-label="Invisible code">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <div class="modal-actions">
+      <button class="secondary" id="channel-settings-cancel-btn">Cancel</button>
+      <button id="channel-settings-save-btn">Save</button>
     </div>
   </div>
 </div>
@@ -676,10 +1119,13 @@
 <footer class="site-footer">
   &copy; <span id="copyright-year"></span> Ross Mackenzie<span id="footer-last-updated"></span>
   &middot; <a href="https://github.com/bobchomp/rtmpwebplayer/commits/main" target="_blank" rel="noopener">Changelog</a>
-  &middot; <a href="#/stream-test" id="stream-test-btn">Stream test</a>
+  <span class="hidden" id="stream-test-link">&middot; <a href="#/stream-test" id="stream-test-btn">Stream test</a></span>
+  &middot; <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
+  &middot; <a href="/data-deletion.html" target="_blank" rel="noopener">Deleting your data</a>
   <span id="footer-account"></span>
 </footer>
 
+<script src="/watermark-code.js"></script>
 <script src="/app.js"></script>
 <script>
   document.getElementById('copyright-year').textContent = new Date().getFullYear();

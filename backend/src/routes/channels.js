@@ -12,8 +12,11 @@ const liveOutputs = require('../liveOutputs');
 const streamHealth = require('../streamHealth');
 const { currentAccount, ownsChannel } = require('../accounts');
 const { embedHiddenFor } = require('../embedSecurity');
+const signedTokens = require('../signedTokens');
+const countryBlock = require('../countryBlock');
 const youtube = require('../youtube');
 const facebook = require('../facebook');
+const users = require('../users');
 
 const router = express.Router();
 
@@ -148,6 +151,27 @@ router.patch('/:id', requireAuth, (req, res) => {
   res.json(channel);
 });
 
+// Admin: the channel's Settings window - blocked countries and, for Signed
+// Tokens channels, the watermarks.
+router.patch('/:id/settings', requireAuth, (req, res) => {
+  const db = readDb();
+  const channel = ownChannel(db, req);
+  if (!channel) return res.status(404).json({ error: 'Not found' });
+  const body = req.body || {};
+
+  if (body.blockedCountries !== undefined) channel.blockedCountries = countryBlock.cleanList(body.blockedCountries);
+  if (body.countryMessage !== undefined) {
+    const text = String(body.countryMessage).trim().slice(0, 300);
+    if (text && text !== countryBlock.DEFAULT_MESSAGE) channel.countryMessage = text;
+    else delete channel.countryMessage;
+  }
+  if (typeof body.watermarkCorner === 'boolean') channel.watermarkCorner = body.watermarkCorner;
+  if (body.watermarkStrength === 'subtle' || body.watermarkStrength === 'standard') channel.watermarkStrength = body.watermarkStrength;
+  if (typeof body.watermarkCode === 'boolean') channel.watermarkCode = body.watermarkCode;
+  writeDb(db);
+  res.json(channel);
+});
+
 // Admin: toggle whether the "Your Website" embed player shows this channel
 // (embedEnabled; missing counts as on). The embed switch was removed once
 // and brought back under a new field name, so a websiteEnabled:false left on
@@ -159,6 +183,17 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
 
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
+  }
+  // HTML (the embed code, open to anyone) or Signed Tokens (only viewers
+  // with a token from the club site - see signedTokens.js).
+  if (req.body.websiteMode === 'html' || req.body.websiteMode === 'tokens') {
+    // Switching to Signed Tokens needs the feature (admin panel); switching
+    // back to HTML is always allowed.
+    if (req.body.websiteMode === 'tokens' && channel.websiteMode !== 'tokens'
+      && !users.orgFeatures(db, channel.owner).signedTokens) {
+      return res.status(403).json({ error: "This account doesn't include Signed Tokens." });
+    }
+    channel.websiteMode = req.body.websiteMode;
   }
   writeDb(db);
   res.json(channel);
@@ -258,6 +293,12 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
   }
 
   if (req.body && req.body.type === 'public-link') {
+    if (!users.orgFeatures(db, channel.owner).publicLink) {
+      return res.status(403).json({ error: "This account doesn't include the Public Link." });
+    }
+    if (channel.websiteMode === 'tokens') {
+      return res.status(400).json({ error: 'A Public Link isn\'t available while Your website uses Signed Tokens' });
+    }
     if (channel.outputs.some((o) => o.type === 'public-link')) {
       return res.status(400).json({ error: 'This channel already has a public link' });
     }
@@ -545,13 +586,21 @@ router.get('/:id/status', (req, res) => {
   // offline, so it shows the cover image rather than looking broken.
   const hidden = embedHiddenFor(req, channel, ownsChannel);
   const isOwner = ownsChannel(channel, currentAccount(req));
+  // Signed Tokens: whether this viewer may watch, and if not, why - so the
+  // player can say "watching on another device" or "access has ended".
+  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel) : null;
+  // Blocked countries: the player shows the channel's message instead.
+  const countryBlocked = !isOwner && countryBlock.isBlocked(req, channel);
   res.json({
     id: channel.id,
     name: channel.name,
-    isLive: hidden ? false : channel.isLive,
+    isLive: hidden || countryBlocked ? false : channel.isLive,
     // Owner only (the dashboard): the encoder is connected but the channel
     // isn't live yet - the LIVE_DELAY_MS wait in rtmpHooks.js.
     starting: isOwner ? !!channel.publishing && !channel.isLive : undefined,
+    access: countryBlocked ? 'country' : tokenAccess ? (tokenAccess.ok ? 'ok' : tokenAccess.reason) : undefined,
+    countryMessage: countryBlocked ? countryBlock.message(channel) : undefined,
+    siteUrl: tokenAccess ? signedTokens.getSettings(channel.owner).siteUrl : undefined,
     // Already public on the embed/watch pages; lets the Public Link page
     // show a title edited mid-stream without a reload.
     title: channel.title || '',

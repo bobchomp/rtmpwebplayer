@@ -88,7 +88,9 @@ function detectDeviceType(userAgent) {
 // is one per IP per service, so it can't say which page someone is on.
 const liveHeartbeats = new Map();
 
-function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
+// viewer: Signed Tokens only - { viewerId, matchKey, matchTitle } from the
+// viewer's token, giving one row per viewer per match.
+function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = null }) {
   ensureLoaded();
 
   const db = readDb();
@@ -117,12 +119,10 @@ function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
   // per service. Keyed off the existing row's own firstPlayAt (when its
   // service started) rather than its latestPlayAt, so it stays matched to
   // the same service for as long as that service runs.
-  const existing = plays.find(
-    (p) =>
-      p.channelId === channelId &&
-      p.ip === ip &&
-      serviceKey(new Date(p.firstPlayAt)) === serviceKey(nowDate)
-  );
+  // Signed Tokens: one row per viewer per match instead, wherever they watch from.
+  const existing = plays.find((p) => (viewer
+    ? p.channelId === channelId && p.viewerId === viewer.viewerId && p.matchKey === viewer.matchKey
+    : p.channelId === channelId && p.ip === ip && !p.viewerId && serviceKey(new Date(p.firstPlayAt)) === serviceKey(nowDate)));
 
   if (existing) {
     existing.latestPlayAt = nowIso;
@@ -132,6 +132,7 @@ function recordPlay({ channelId, ip, userAgent, source = 'website' }) {
 
   const geo = geoip.lookupIp(ip);
   plays.push({
+    ...(viewer ? { viewerId: viewer.viewerId, matchKey: viewer.matchKey, matchTitle: viewer.matchTitle } : {}),
     id: crypto.randomUUID(),
     owner: channel.owner,
     channelId,
@@ -226,6 +227,95 @@ function deletePlays(ids, owner) {
   return deletedCount;
 }
 
+// ---- Keeping IP addresses only as long as needed ----
+//
+// A website row's IP address is only really needed while the service is on
+// (one row per viewer per service, and the "watching now" count). So, going
+// by when the viewer was last seen watching:
+//   - after IP_SHORTEN_DAYS it's shortened to its network: 81.2.69.142
+//     becomes 81.2.69.0, and an IPv6 address keeps its first three groups;
+//   - after IP_DELETE_MONTHS it's removed altogether.
+// Country, region and city were worked out when the row was recorded, and
+// are kept, as is everything else in the row. Both steps are safe to repeat.
+const IP_SHORTEN_DAYS = 30;
+const IP_DELETE_MONTHS = 13;
+const TIDY_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+function expandIPv6(ip) {
+  const [head, tail] = ip.split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail !== undefined && tail ? tail.split(':') : [];
+  const fill = tail !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill('0') : [];
+  return a.concat(fill, b);
+}
+
+function shortenIp(ip) {
+  if (typeof ip !== 'string' || !ip) return ip;
+  // IPv4, including the IPv4-in-IPv6 form (::ffff:81.2.69.142).
+  const v4 = ip.match(/^(.*?)(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/);
+  if (v4) return `${v4[1]}${v4[2]}.0`;
+  if (ip.includes(':')) {
+    const groups = expandIPv6(ip.split('%')[0]);
+    return `${groups.slice(0, 3).join(':')}::`;
+  }
+  return ip;
+}
+
+function tidyIpAddresses(now = new Date()) {
+  ensureLoaded();
+  const shortenBefore = now.getTime() - IP_SHORTEN_DAYS * 24 * 60 * 60 * 1000;
+  const deleteCutoff = new Date(now);
+  deleteCutoff.setMonth(deleteCutoff.getMonth() - IP_DELETE_MONTHS);
+  const deleteBefore = deleteCutoff.getTime();
+  let shortened = 0;
+  let removed = 0;
+  plays.forEach((p) => {
+    if (!p.ip) return;
+    const seen = new Date(p.latestPlayAt || p.firstPlayAt).getTime();
+    if (!Number.isFinite(seen)) return;
+    if (seen < deleteBefore) {
+      delete p.ip;
+      removed++;
+    } else if (seen < shortenBefore) {
+      const short = shortenIp(p.ip);
+      if (short !== p.ip) {
+        p.ip = short;
+        shortened++;
+      }
+    }
+  });
+  if (shortened || removed) {
+    dirty = true;
+    flush();
+    console.log(`[plays] IP addresses tidied: ${shortened} shortened, ${removed} removed`);
+  }
+  return { shortened, removed };
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  setTimeout(() => tidyIpAddresses(), 30 * 1000).unref();
+  setInterval(() => tidyIpAddresses(), TIDY_INTERVAL_MS).unref();
+}
+
+// Admin panel (orgAdmin.js): a channel moved to another organisation takes
+// its stats rows with it; a deleted organisation's rows go with it.
+function reassignChannels(channelIds, owner) {
+  ensureLoaded();
+  const ids = new Set(channelIds);
+  let n = 0;
+  plays.forEach((p) => { if (ids.has(p.channelId) && p.owner !== owner) { p.owner = owner; n++; } });
+  if (n) { dirty = true; flush(); }
+  return n;
+}
+
+function deleteByOwner(owner) {
+  ensureLoaded();
+  const before = plays.length;
+  plays = plays.filter((p) => p.owner !== owner);
+  if (plays.length !== before) { dirty = true; flush(); }
+  return before - plays.length;
+}
+
 setInterval(flush, FLUSH_INTERVAL_MS).unref();
 
 // Best-effort durability for whatever's still only in memory when the
@@ -239,4 +329,4 @@ setInterval(flush, FLUSH_INTERVAL_MS).unref();
   });
 });
 
-module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows };
+module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows, shortenIp, tidyIpAddresses, reassignChannels, deleteByOwner };

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const credentials = require('./credentials');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -41,7 +42,8 @@ function migrateChannel(channel) {
 
 function readDb() {
   ensureDb();
-  const db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  // Credentials are encrypted in the file and decrypted here (see credentials.js).
+  const db = credentials.decryptDb(JSON.parse(fs.readFileSync(DB_FILE, 'utf8')));
   Object.values(db.channels || {}).forEach(migrateChannel);
   // The Restream connection was removed; its stored sign-in goes too.
   // Rows already imported from it stay in the stats.
@@ -53,8 +55,18 @@ function readDb() {
 function writeDb(data) {
   ensureDb();
   const tmpFile = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmpFile, JSON.stringify(credentials.encryptedCopy(data), null, 2));
   fs.renameSync(tmpFile, DB_FILE);
 }
 
-module.exports = { readDb, writeDb, DATA_DIR };
+// At start-up: encrypts any credentials still stored unencrypted (from
+// before CREDENTIALS_KEY was set). Does nothing without the key.
+function encryptStoredCredentials() {
+  if (!credentials.isEnabled()) return;
+  ensureDb();
+  if (!credentials.hasPlainCredentials(JSON.parse(fs.readFileSync(DB_FILE, 'utf8')))) return;
+  writeDb(readDb());
+  console.log('[credentials] Encrypted the credentials stored in db.json.');
+}
+
+module.exports = { readDb, writeDb, encryptStoredCredentials, DATA_DIR };

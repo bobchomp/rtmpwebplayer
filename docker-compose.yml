@@ -45,6 +45,13 @@ services:
       AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET}
       AUTH0_CALLBACK_URL: ${AUTH0_CALLBACK_URL}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
+      # Site admins: sign in to the admin panel at /admin.
+      ADMIN_ACCOUNT: ${ADMIN_ACCOUNT:-}
+      # The admin panel's Auth0 access (creating logins, links, verifying).
+      AUTH0_MGMT_CLIENT_ID: ${AUTH0_MGMT_CLIENT_ID:-}
+      AUTH0_MGMT_CLIENT_SECRET: ${AUTH0_MGMT_CLIENT_SECRET:-}
+      AUTH0_MGMT_DOMAIN: ${AUTH0_MGMT_DOMAIN:-}
+      AUTH0_DB_CONNECTION: ${AUTH0_DB_CONNECTION:-}
       # Direct YouTube output - from the Google Cloud project's OAuth client
       # (see README's "Direct YouTube output"). Leave unset to hide it.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -58,6 +65,8 @@ services:
       FACEBOOK_CONFIG_ID: ${FACEBOOK_CONFIG_ID:-}
       SESSION_SECRET: ${SESSION_SECRET}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
+      # Encrypts stored YouTube/Facebook credentials and Signed Tokens secrets.
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
       PUBLIC_HOST: ${PUBLIC_HOST}
       RTMP_PUBLIC_HOST: ${RTMP_PUBLIC_HOST:-}
       RTMP_PORT: "1935"
