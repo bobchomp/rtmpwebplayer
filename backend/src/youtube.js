@@ -17,6 +17,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const { readDb, writeDb } = require('./db');
+const alerts = require('./alerts');
 const { updateOutput, setStatus, RECONNECT_GRACE_MS } = require('./platformOutputs');
 const platformStats = require('./platformStats');
 
@@ -317,6 +318,7 @@ async function startBroadcast(channelId, outputId, session) {
     console.error(`[youtube] Channel ${channelId} output ${outputId}: ${err.message}`);
     setStatus(channelId, outputId, false,
       err.reconnect ? 'YouTube needs reconnecting. Delete this output and add YouTube again.' : err.message);
+    alerts.outputProblem({ channel: readDb().channels[channelId], platform: 'YouTube', message: err.message, reconnect: !!err.reconnect });
   }
 }
 

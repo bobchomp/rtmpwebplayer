@@ -68,6 +68,10 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
       # Encrypts stored YouTube/Facebook credentials and Signed Tokens secrets.
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
+      # The app's own email (Resend): set-password links and problem alerts.
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
       PUBLIC_HOST: ${PUBLIC_HOST}
       RTMP_PUBLIC_HOST: ${RTMP_PUBLIC_HOST:-}
       RTMP_PORT: "1936"

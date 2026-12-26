@@ -13,6 +13,7 @@
 
 const crypto = require('crypto');
 const { readDb, writeDb } = require('./db');
+const alerts = require('./alerts');
 const { updateOutput, setStatus, RECONNECT_GRACE_MS } = require('./platformOutputs');
 const platformStats = require('./platformStats');
 
@@ -213,6 +214,7 @@ async function startBroadcast(channelId, outputId, session) {
     console.error(`[facebook] Channel ${channelId} output ${outputId}: ${err.message}`);
     setStatus(channelId, outputId, false,
       err.reconnect ? 'Facebook needs reconnecting. Delete this output and add Facebook again.' : err.message);
+    alerts.outputProblem({ channel: readDb().channels[channelId], platform: 'Facebook', message: err.message, reconnect: !!err.reconnect });
   }
 }
 
