@@ -357,6 +357,11 @@
   var hls = null;
   var currentlyLive = false;
   var playRequested = false;
+  // ?autoplay=1 (only with ?muted=1, which browsers allow to start without a
+  // click): the dashboard's preview plays as soon as the channel is live.
+  // Websites and the Public Link keep their play button.
+  var AUTOPLAY_PREVIEW = /[?&]autoplay=1(&|$)/.test(window.location.search) &&
+    /[?&]muted=1(&|$)/.test(window.location.search);
   var retryTimer = null;
   var RETRY_DELAY_MS = 2000;
   // The first few tries often fail for a few seconds at the start of a
@@ -602,6 +607,8 @@
     updateElapsedLabel();
     startUiTimer();
     // Deliberately doesn't attach/load the stream here - see startPlayback().
+    // The dashboard's preview (muted) is the exception: it starts by itself.
+    if (AUTOPLAY_PREVIEW) startPlayback();
   }
 
   function startPlayback() {

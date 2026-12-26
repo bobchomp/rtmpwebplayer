@@ -697,7 +697,7 @@
 
     if (isLive) {
       // Muted to start with - see ?muted=1 in embed.html.
-      var expectedSrc = embedOrigin() + '/embed/' + channelId + '?muted=1';
+      var expectedSrc = embedOrigin() + '/embed/' + channelId + '?muted=1&autoplay=1';
       if (detailPreviewIframe.getAttribute('src') !== expectedSrc) {
         detailPreviewIframe.src = expectedSrc;
       }
