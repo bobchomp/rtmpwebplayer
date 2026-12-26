@@ -6,6 +6,7 @@ const { readDb } = require('../db');
 const users = require('../users');
 const activity = require('../activity');
 const auth0Admin = require('../auth0Admin');
+const mailer = require('../mailer');
 const orgAdmin = require('../orgAdmin');
 const stats = require('./stats');
 const { requireSiteAdmin } = require('../authMiddleware');
@@ -19,11 +20,28 @@ router.get('/users', (req, res) => {
   const list = users.allUsers(db)
     .map((u) => users.describe(db, u))
     .sort((a, b) => (a.org.name || a.email).localeCompare(b.org.name || b.email));
-  res.json({ users: list, orgs: users.listOrgs(db), features: users.FEATURES, auth0: auth0Admin.isConfigured() });
+  res.json({ users: list, orgs: users.listOrgs(db), features: users.FEATURES, auth0: auth0Admin.isConfigured(), mail: mailer.isConfigured() });
 });
 
 function loginLandingUrl(req) {
   return `${req.protocol}://${req.get('host')}/login`;
+}
+
+function siteUrl(req) {
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+// Emails a set-password link: from the app itself when email is set up
+// (mailer.js), otherwise Auth0's own email, which makes its own link.
+// Returns the Activity note.
+async function emailLink(req, user, link) {
+  if (mailer.isConfigured()) {
+    const org = users.getOrg(readDb(), user.org) || {};
+    await mailer.sendPasswordLink({ to: user.email, name: user.name, orgName: org.name, link, siteUrl: siteUrl(req) });
+    return 'emailed them a set-password link';
+  }
+  await auth0Admin.emailPasswordLink(user.email);
+  return 'Auth0 emailed them a set-password link';
 }
 
 // Adding a user also makes their Auth0 login, when the panel has Auth0
@@ -57,7 +75,6 @@ router.post('/users', async (req, res) => {
       }
       if (login.mode === 'link') {
         link = await auth0Admin.passwordLink(existing.user_id, loginLandingUrl(req));
-        if (login.emailIt) { await auth0Admin.emailPasswordLink(email); loginNote += '; Auth0 emailed them a link'; }
       }
       if (login.verified) loginNote += '; email marked verified';
     }
@@ -70,9 +87,20 @@ router.post('/users', async (req, res) => {
     features: body.features, notes: body.notes,
   });
   if (result.error) return res.status(400).json({ error: result.error });
+  // Emailed once they're added, so a failed email doesn't lose the user;
+  // the link is shown either way.
+  let warning = null;
+  if (link && login.emailIt) {
+    try {
+      loginNote += `; ${await emailLink(req, Object.assign({}, result.user, { org: result.user.org.id }), link)}`;
+    } catch (err) {
+      warning = `They're added, but the email didn't go (${err.message}). Copy the link below and send it yourself.`;
+      loginNote += '; the email failed';
+    }
+  }
   activity.log(req.user.email, 'Added user', result.user.email,
     [result.user.org.name ? `Organisation: ${result.user.org.name}` : '', loginNote].filter(Boolean).join('; '));
-  res.status(201).json({ user: result.user, link });
+  res.status(201).json({ user: result.user, link, warning });
 });
 
 // The user's Auth0 login: whether it exists, is verified, and when it was last used.
@@ -120,11 +148,13 @@ router.post('/users/:id/login', async (req, res) => {
         link = await auth0Admin.passwordLink(login.user_id, loginLandingUrl(req));
         done = 'Set-password link made';
         break;
-      case 'email-link':
+      case 'email-link': {
         if (!login) return res.status(400).json({ error: 'They don\'t have a login yet.' });
-        await auth0Admin.emailPasswordLink(user.email);
-        done = 'Auth0 emailed them a set-password link';
+        const emailed = mailer.isConfigured() ? await auth0Admin.passwordLink(login.user_id, loginLandingUrl(req)) : null;
+        const note = await emailLink(req, user, emailed);
+        done = note.charAt(0).toUpperCase() + note.slice(1);
         break;
+      }
       default:
         return res.status(400).json({ error: 'Unknown action.' });
     }
@@ -232,6 +262,24 @@ router.post('/users/:id/view-as', (req, res) => {
 
 router.get('/activity', (req, res) => {
   res.json({ entries: activity.list({ limit: Number(req.query.limit) || 200, search: req.query.search || '' }) });
+});
+
+// Sends a test email to whoever gets the problem alerts.
+router.post('/test-email', async (req, res) => {
+  const to = mailer.alertRecipients();
+  if (!mailer.isConfigured()) return res.status(400).json({ error: 'Email isn\'t set up yet: add RESEND_API_KEY and EMAIL_FROM to .env.' });
+  if (!to.length) return res.status(400).json({ error: 'Nobody to send alerts to: set ADMIN_ACCOUNT or ALERT_EMAIL in .env.' });
+  try {
+    await mailer.send({
+      to,
+      subject: 'Test email from the RTMP Web Player',
+      text: `This is a test from ${siteUrl(req)}. Problem alerts (a YouTube or Facebook output that didn't start, or needs reconnecting) will come to this address.`,
+    });
+    activity.log(req.user.email, 'Sent a test email', to.join(', '), '');
+    res.json({ sentTo: to });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
 });
 
 module.exports = router;

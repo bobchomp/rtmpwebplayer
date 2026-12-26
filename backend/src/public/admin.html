@@ -60,6 +60,7 @@
       <div class="admin-toolbar">
         <h3>Activity <span class="hint">Sign-ins and admin changes, kept for 12 months</span></h3>
         <input type="text" id="activity-search" placeholder="Search" aria-label="Search activity">
+        <button type="button" class="secondary hidden" id="test-email-btn">Send a test email</button>
       </div>
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -113,7 +114,7 @@
     <div class="user-login" id="user-login-add">
       <h4 class="user-form-heading">Login</h4>
       <label class="user-radio"><input type="radio" name="login-mode" value="link" checked> <span><b>Send them a link</b> They choose their own password. The link works for 7 days.</span></label>
-      <label class="user-radio user-radio-sub" id="user-email-it-row"><input type="checkbox" id="user-email-it"> <span>Also have Auth0 email it to them (can land in spam)</span></label>
+      <label class="user-radio user-radio-sub" id="user-email-it-row"><input type="checkbox" id="user-email-it"> <span id="user-email-it-label">Also have Auth0 email it to them (can land in spam)</span></label>
       <label class="user-radio"><input type="radio" name="login-mode" value="password"> <span><b>Set a password now</b> Tell them it yourself.</span></label>
       <div class="user-password-row hidden" id="user-password-row">
         <input type="password" id="user-password" autocomplete="new-password" aria-label="Password" placeholder="Password">
@@ -134,7 +135,7 @@
     </div>
 
     <div class="user-link hidden" id="user-link">
-      <p><b>Send them this link</b> to choose their password. It works for 7 days.</p>
+      <p id="user-link-text"><b>Send them this link</b> to choose their password. It works for 7 days.</p>
       <div class="user-password-row">
         <input type="text" id="user-link-value" readonly aria-label="Set-password link">
         <button type="button" id="user-link-copy">Copy</button>

@@ -38,7 +38,7 @@
     document.getElementById('activity-tab').classList.toggle('hidden', tab !== 'activity');
     document.querySelectorAll('.admin-tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
     document.title = (tab === 'activity' ? 'Activity' : 'Users') + ' · Admin panel · RTMP Web Player';
-    if (tab === 'activity') loadActivity(); else { loadUsers(); loadLive(); }
+    if (tab === 'activity') { loadActivity(); loadUsers(); } else { loadUsers(); loadLive(); }
   }
   window.addEventListener('hashchange', showTab);
 
@@ -51,6 +51,11 @@
       state.users = data.users;
       state.orgs = data.orgs;
       state.auth0 = !!data.auth0;
+      state.mail = !!data.mail;
+      document.getElementById('user-email-it-label').textContent = state.mail
+        ? 'Also email it to them'
+        : 'Also have Auth0 email it to them (can land in spam)';
+      document.getElementById('test-email-btn').classList.toggle('hidden', !state.mail);
       renderUsers();
     });
   }
@@ -130,8 +135,13 @@
     this.textContent = show ? 'Hide' : 'Show';
   });
 
-  function showLink(url) {
+  // emailed: the link was also emailed to them, so copying it is optional.
+  function showLink(url, emailed) {
     linkValue.value = url;
+    var text = document.getElementById('user-link-text');
+    text.innerHTML = emailed
+      ? '<b>Emailed to them.</b> The link works for 7 days; you can also copy it here.'
+      : '<b>Send them this link</b> to choose their password. It works for 7 days.';
     linkBox.classList.remove('hidden');
   }
   document.getElementById('user-link-copy').addEventListener('click', function () {
@@ -364,7 +374,11 @@
         loginAdd.classList.add('hidden');
         f.save.classList.add('hidden');
         document.getElementById('user-cancel-btn').textContent = 'Done';
-        showLink(data.link);
+        showLink(data.link, !!(body.login && body.login.emailIt) && !data.warning);
+        if (data.warning) {
+          f.error.textContent = data.warning;
+          f.error.classList.remove('hidden');
+        }
         return;
       }
       closeModal();
@@ -564,6 +578,15 @@
   var activityBody = document.getElementById('activity-body');
   var activitySearch = document.getElementById('activity-search');
   var activityTimer = null;
+
+  document.getElementById('test-email-btn').addEventListener('click', function () {
+    var btn = this;
+    btn.disabled = true;
+    api('/api/admin/test-email', { method: 'POST' })
+      .then(function (data) { btn.textContent = 'Sent to ' + data.sentTo.join(', '); loadActivity(); })
+      .catch(function (err) { btn.textContent = 'Not sent: ' + err.message; })
+      .then(function () { setTimeout(function () { btn.textContent = 'Send a test email'; btn.disabled = false; }, 6000); });
+  });
 
   function loadActivity() {
     return api('/api/admin/activity?limit=500&search=' + encodeURIComponent(activitySearch.value.trim())).then(function (data) {
