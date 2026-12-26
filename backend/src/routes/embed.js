@@ -3,6 +3,9 @@ const express = require('express');
 const { readDb } = require('../db');
 const { frameAncestorsHeader, isDirectNavigation } = require('../embedSecurity');
 const { buildPlayerHtml } = require('../playerPage');
+const { ownsChannel } = require('../accounts');
+const signedTokens = require('../signedTokens');
+const countryBlock = require('../countryBlock');
 
 
 const router = express.Router();
@@ -13,6 +16,43 @@ router.get('/:channelId', (req, res) => {
   if (!channel) return res.status(404).send('Channel not found');
 
   const isAdmin = !!(req.session && req.session.isAdmin);
+  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const tokensMode = signedTokens.isTokensMode(channel);
+
+  // Blocked countries (the channel's Settings): refused before anything
+  // else, in either mode. The owner is never blocked.
+  if (!isOwner && countryBlock.isBlocked(req, channel)) {
+    res.set('Content-Security-Policy', tokensMode ? signedTokens.frameAncestorsFor(channel.owner) : frameAncestorsHeader());
+    res.set('Cache-Control', 'no-store');
+    const siteUrl = tokensMode ? signedTokens.getSettings(channel.owner).siteUrl : '';
+    return res.status(403).type('html').send(signedTokens.refusalPage({
+      message: countryBlock.message(channel), siteUrl, linkText: 'Back to the club site',
+    }));
+  }
+
+  // Signed Tokens: only plays with a valid token from the club site, and
+  // only inside the club site's domains. The owner (the dashboard preview)
+  // needs neither.
+  if (tokensMode && !isOwner) {
+    res.set('Content-Security-Policy', signedTokens.frameAncestorsFor(channel.owner));
+    res.set('Cache-Control', 'no-store');
+    // Opened straight in a tab rather than in the club site's iframe.
+    const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel);
+    if (!check.ok) {
+      return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
+    }
+    // This device becomes the member's current one (newest device wins).
+    const sid = signedTokens.startSession(channel, check.claims);
+    // Watermarks (the channel's Settings): the corner mark shows this
+    // member's viewer ID, faint, in the top-right corner.
+    const corner = channel.watermarkCorner
+      ? { text: check.claims.sub, opacity: channel.watermarkStrength === 'subtle' ? 0.05 : 0.09 }
+      : null;
+    // The invisible code: a faint pattern unique to this member, read back
+    // by Signed Tokens -> Find the viewer.
+    const code = channel.watermarkCode ? signedTokens.watermarkCode(channel.owner, channel.id, check.claims.sub) : null;
+    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner, code } }));
+  }
 
   // This page is meant to live inside an iframe on an approved site, not to
   // be opened directly - just refuse, rather than redirecting to the Public

@@ -3,6 +3,8 @@ const { Readable } = require('stream');
 const { readDb } = require('../db');
 const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
+const signedTokens = require('../signedTokens');
+const countryBlock = require('../countryBlock');
 
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
@@ -37,8 +39,22 @@ router.get('/:channelId/:file', async (req, res) => {
   const channel = db.channels[channelId];
   if (!channel) return res.status(404).send('Not found');
 
-  // "Your Website" switched off: no video for the embed player.
-  if (embedHiddenFor(req, channel, ownsChannel)) return res.status(404).send('Not found');
+  const tokensMode = signedTokens.isTokensMode(channel);
+  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  // Blocked countries: no playlist. (Video pieces stay cacheable; without a
+  // playlist there's nothing to fetch them with.)
+  if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');
+  if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
+    // Signed Tokens: a video piece needs this broadcast's code, from the
+    // playlist, rather than a token (so Cloudflare can cache it).
+    if (!signedTokens.segmentCodeMatches(channel, req.query.c)) return res.status(403).send('Forbidden');
+  } else if (tokensMode && embedHiddenFor(req, channel, ownsChannel)) {
+    // Signed Tokens playlist without a valid token and current session.
+    return res.status(403).send('Forbidden');
+  } else if (embedHiddenFor(req, channel, ownsChannel)) {
+    // "Your Website" switched off: no video for the embed player.
+    return res.status(404).send('Not found');
+  }
 
   const target = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}/${file}`;
 
@@ -78,7 +94,8 @@ router.get('/:channelId/:file', async (req, res) => {
       .map((line) => {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return line;
-        return token ? trimmed + '?s=' + token : trimmed;
+        const tagged = token ? trimmed + '?s=' + token : trimmed;
+        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel) : tagged;
       })
       .join('\n');
     return res.send(rewritten);

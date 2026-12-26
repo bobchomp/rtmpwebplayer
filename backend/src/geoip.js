@@ -105,10 +105,11 @@ function getReader() {
   return reader;
 }
 
-// Returns { country, region, city } (each possibly null) for a given IP.
+// Returns { country, countryCode, region, city } (each possibly null) for a
+// given IP. countryCode is the two-letter ISO code, e.g. GB.
 // Never throws - invalid/private/unresolvable IPs just come back blank.
 function lookupIp(ip) {
-  const blank = { country: null, region: null, city: null };
+  const blank = { country: null, countryCode: null, region: null, city: null };
   if (!ip || !maxmind.validate(ip)) return blank;
 
   let db;
@@ -124,6 +125,7 @@ function lookupIp(ip) {
 
   return {
     country: (record.country && record.country.names && record.country.names.en) || null,
+    countryCode: (record.country && record.country.iso_code) || null,
     region:
       (record.subdivisions &&
         record.subdivisions[0] &&

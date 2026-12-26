@@ -85,7 +85,13 @@ function requestedByEmbed(req) {
 // "Your Website" switched off hides the stream from the embed player (it
 // looks offline), except for the channel's owner, so the dashboard preview
 // still works. The Public Link is a separate output and is unaffected.
+// Signed Tokens: hidden from everyone but the owner unless the request
+// carries a valid token and the current session (see signedTokens.js).
 function embedHiddenFor(req, channel, ownsChannel) {
+  if (channel.websiteMode === 'tokens') {
+    if (ownsChannel(channel, req.session && req.session.account)) return false;
+    return !require('./signedTokens').viewerAccess(req, channel).ok;
+  }
   return channel.embedEnabled === false && requestedByEmbed(req)
     && !ownsChannel(channel, req.session && req.session.account);
 }
