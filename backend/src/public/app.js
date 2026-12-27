@@ -659,9 +659,8 @@
   function openMetadataModal(promptChannel) {
     metadataPromptChannel = promptChannel || null;
     metadataModalHeading.textContent = promptChannel ? 'Set the titles for this stream' : 'Title & description';
-    metadataModalHint.textContent = promptChannel
-      ? 'Check these before you go live. They show on your website and Public Link, and are sent to YouTube and Facebook. You can change them any time, even mid-stream.'
-      : 'Shown under the player on your website and Public Link, used in link previews, and sent to YouTube and Facebook.';
+    // The prompt has no explanation line; the Edit button's window keeps its own.
+    metadataModalHint.classList.toggle('hidden', !!promptChannel);
     metadataCancelBtn.textContent = promptChannel ? 'Keep current' : 'Cancel';
     metadataTitleInput.value = currentChannelMetadata.title;
     metadataDescriptionInput.value = currentChannelMetadata.description;
