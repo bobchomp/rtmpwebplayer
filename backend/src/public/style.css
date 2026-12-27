@@ -683,6 +683,7 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 .docs-download-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .docs-download-row h3 { margin-bottom: 4px; }
 .docs-download-row .hint { margin: 0; max-width: 560px; }
+.docs-download-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .docs-page h2 { margin: 0 0 10px; font: 600 20px/1.3 var(--font-display); }
 .docs-page h3 { margin: 0 0 10px; font: 600 16px/1.3 var(--font-display); }
 .docs-page h4 { margin: 18px 0 8px; }

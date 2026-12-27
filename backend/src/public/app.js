@@ -2689,17 +2689,55 @@
     return blocks.filter(Boolean).join('\n\n') + '\n';
   }
 
-  document.getElementById('docs-download-btn').addEventListener('click', function () {
-    var text = 'Downloaded from ' + window.location.origin + ' on ' + new Date().toISOString().slice(0, 10) + '.\n\n' +
-      docsAsText(tokensDocsView.querySelector('.tokens-docs'));
-    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  // The documentation as one self-contained web page: the same content,
+  // with its own small stylesheet, so it opens anywhere without this site.
+  function docsAsHtml(root) {
+    var copy = root.cloneNode(true);
+    Array.prototype.forEach.call(copy.querySelectorAll('[data-docs-skip], .hidden, button, script'), function (el) { el.remove(); });
+    Array.prototype.forEach.call(copy.querySelectorAll('*'), function (el) {
+      if (el.tagName === 'A' && el.href) { el.setAttribute('href', el.href); }
+      Array.prototype.slice.call(el.attributes).forEach(function (attr) {
+        if (['href', 'target', 'rel'].indexOf(attr.name) === -1) el.removeAttribute(attr.name);
+      });
+    });
+    var css = [
+      'body{font:15px/1.6 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1b1c1f;max-width:860px;margin:32px auto;padding:0 20px}',
+      'h1{font-size:26px;margin:0 0 12px}h2{font-size:20px;margin:36px 0 10px;padding-top:16px;border-top:1px solid #e4e4e7}h3{font-size:16px;margin:22px 0 8px}',
+      'code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#f2f2f4;padding:1px 4px;border-radius:4px}',
+      'pre{background:#1b1c1f;color:#f2f2f2;padding:14px 16px;border-radius:8px;overflow-x:auto}pre code{background:none;padding:0;color:inherit}',
+      'table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}th,td{border:1px solid #e4e4e7;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f7f7f8}',
+      '.meta{color:#666;font-size:13px}',
+    ].join('\n');
+    // The page's own headings are one level down from a document's (h2 for
+    // the title, h3 for sections), so they're moved up one.
+    var body = copy.innerHTML.replace(/<(\/?)h([2-4])>/g, function (m, slash, n) { return '<' + slash + 'h' + (n - 1) + '>'; })
+      .replace(/<\/?section>/g, '');
+    return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+      '<title>Signed Tokens: documentation</title>\n<style>\n' + css + '\n</style>\n</head>\n<body>\n' +
+      '<p class="meta">Downloaded from ' + window.location.origin + ' on ' + new Date().toISOString().slice(0, 10) + '.</p>\n' +
+      body + '\n</body>\n</html>\n';
+  }
+
+  function downloadFile(name, type, content) {
+    var url = URL.createObjectURL(new Blob([content], { type: type }));
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'signed-tokens-documentation.txt';
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  document.getElementById('docs-download-btn').addEventListener('click', function () {
+    downloadFile('signed-tokens-documentation.txt', 'text/plain;charset=utf-8',
+      'Downloaded from ' + window.location.origin + ' on ' + new Date().toISOString().slice(0, 10) + '.\n\n' +
+      docsAsText(tokensDocsView.querySelector('.tokens-docs')));
+  });
+  document.getElementById('docs-download-html-btn').addEventListener('click', function () {
+    downloadFile('signed-tokens-documentation.html', 'text/html;charset=utf-8',
+      docsAsHtml(tokensDocsView.querySelector('.tokens-docs')));
   });
 
   function loadTokensDocs() {
