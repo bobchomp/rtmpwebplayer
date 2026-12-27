@@ -57,7 +57,7 @@ async function serveHls(req, res, { audio }) {
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
     // playlist, rather than a token (so Cloudflare can cache it).
-    if (!signedTokens.segmentCodeMatches(channel, req.query.c)) return res.status(403).send('Forbidden');
+    if (!signedTokens.segmentCodeMatches(channel, req.query.c, { audio })) return res.status(403).send('Forbidden');
   } else if (tokensMode && embedHiddenFor(req, channel, ownsChannel, { audio })) {
     // Signed Tokens playlist without a valid token and current session.
     return res.status(403).send('Forbidden');
@@ -105,7 +105,7 @@ async function serveHls(req, res, { audio }) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return line;
         const tagged = token ? trimmed + '?s=' + token : trimmed;
-        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel) : tagged;
+        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel, { audio }) : tagged;
       })
       .join('\n');
     return res.send(rewritten);

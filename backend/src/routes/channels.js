@@ -606,7 +606,7 @@ router.get('/:id/status', (req, res) => {
   const isOwner = ownsChannel(channel, currentAccount(req));
   // Signed Tokens: whether this viewer may watch, and if not, why - so the
   // player can say "watching on another device" or "access has ended".
-  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel) : null;
+  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel, { audio: req.query.audio === '1' }) : null;
   // Blocked countries: the player shows the channel's message instead.
   const countryBlocked = !isOwner && countryBlock.isBlocked(req, channel);
   res.json({

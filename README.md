@@ -221,8 +221,10 @@ live stream that takes only the sound, re-encodes it to 128 kbps AAC and
 writes a separate HLS stream to `/tmp/hls-audio/<stream key>/`, served at
 `/live/<channel-id>/audio/`. That's about 1 MB a minute per listener,
 against 30-60 MB for video. It follows the channel's Your website choice:
-open with HTML, or needing the same token as the video with Signed Tokens
-(`/embed/<channel-id>/audio?token=...`). Blocked countries apply too.
+open with HTML, or with Signed Tokens needing its own token: the same claims
+plus `"media": "audio"` (`/embed/<channel-id>/audio?token=...`). Video tokens
+don't open it and audio tokens don't open the video; a member allowed both
+gets two. Blocked countries apply too.
 Listeners are counted separately, as **Audio** in Stats and "listening" on
 the channel page.
 

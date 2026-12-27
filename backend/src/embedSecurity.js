@@ -99,7 +99,7 @@ function embedHiddenFor(req, channel, ownsChannel, { audio = false } = {}) {
   if (audio && !audioOn(channel) && !isOwner) return true;
   if (channel.websiteMode === 'tokens') {
     if (isOwner) return false;
-    return !require('./signedTokens').viewerAccess(req, channel).ok;
+    return !require('./signedTokens').viewerAccess(req, channel, { audio }).ok;
   }
   if (audio) return false;
   return channel.embedEnabled === false && requestedByEmbed(req) && !isOwner;

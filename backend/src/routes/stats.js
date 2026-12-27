@@ -124,7 +124,7 @@ router.post('/track', (req, res) => {
     const channel = readDb().channels[channelId];
     let viewer = null;
     if (signedTokens.isTokensMode(channel)) {
-      const access = signedTokens.viewerAccess(req, channel);
+      const access = signedTokens.viewerAccess(req, channel, { audio: req.body.source === 'audio' });
       if (!access.ok) return res.status(204).end();
       viewer = viewerFromToken(access.claims, channel);
     }

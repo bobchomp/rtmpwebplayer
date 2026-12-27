@@ -433,6 +433,7 @@
             <tr><td><code>exp</code></td><td>number</td><td>Yes</td><td>When the token stops working, in Unix seconds (seconds since 1 January 1970, UTC).</td></tr>
             <tr><td><code>iat</code></td><td>number</td><td>No</td><td>When the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
             <tr><td><code>match</code></td><td>string</td><td>No</td><td>The match's name, up to 200 characters, shown as <b>Match</b> in Stats. Without it, Stats groups a member's viewing by broadcast instead.</td></tr>
+            <tr><td><code>media</code></td><td>string</td><td>No</td><td>Which player the token opens: <code>"video"</code> or <code>"audio"</code>. Left out, it opens the video only. See <b>Audio player</b> below.</td></tr>
           </tbody>
         </table>
         <p>Other fields are ignored. An example of what a token holds (decoded):</p>
@@ -448,7 +449,7 @@
         <ol>
           <li>It's three base64url parts and no longer than 4,096 characters.</li>
           <li>The header's <code>alg</code> is <code>HS256</code>, and the signature matches the account's current secret.</li>
-          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters.</li>
+          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters; <code>media</code>, if present, is <code>"video"</code> or <code>"audio"</code>.</li>
           <li><code>ch</code> is the channel in the player link.</li>
           <li>It lasts no more than <b>12 hours</b>: <code>exp</code> is at most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</li>
           <li><code>iat</code>, if present, isn't more than a minute in the future.</li>
@@ -549,9 +550,13 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
           <li>A player link opened on its own in a browser tab is refused. It only works inside the club site's page.</li>
         </ul>
         <h4>Audio player</h4>
-        <p>For members who want to listen rather than watch, there's a slim player that plays the sound only. It uses the same token and the same rules, and only plays once you've added an <b>Audio player</b> to the channel (<b>+ Add output</b>) and it's switched on:</p>
+        <p>For members who want to listen rather than watch, there's a slim player that plays the sound only. It needs its own token, the same as a video token but with <code>"media": "audio"</code> added, and follows the same rules. It only plays once you've added an <b>Audio player</b> to the channel (<b>+ Add output</b>) and it's switched on:</p>
         <pre><code id="docs-audio-iframe"></code></pre>
-        <p>Listening and watching count as the same member, so opening the audio player stops the video on another device, and the other way round.</p>
+        <ul>
+          <li>A video token (no <code>media</code>, or <code>"media": "video"</code>) doesn't open the audio player, and an audio token doesn't open the video. Both show "Your pass doesn't include this" with a link back to the club site.</li>
+          <li>A member allowed both gets two tokens, one for each player, with the same <code>sub</code>.</li>
+          <li>Listening and watching count as the same member, so opening the audio player stops the video on another device, and the other way round.</li>
+        </ul>
       </section>
 
       <section class="panel">

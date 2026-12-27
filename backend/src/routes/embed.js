@@ -42,7 +42,7 @@ function servePlayer(req, res, { audio }) {
     res.set('Content-Security-Policy', signedTokens.frameAncestorsFor(channel.owner));
     res.set('Cache-Control', 'no-store');
     // Opened straight in a tab rather than in the club site's iframe.
-    const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel);
+    const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel, { audio });
     if (!check.ok) {
       return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
     }

@@ -325,7 +325,7 @@
     fetch('/api/play/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ channelId: channelId, token: access.token }),
+      body: JSON.stringify({ channelId: channelId, token: access.token, audio: true }),
     })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
