@@ -7,6 +7,10 @@ const users = require('../users');
 const activity = require('../activity');
 const auth0Admin = require('../auth0Admin');
 const mailer = require('../mailer');
+const emailLog = require('../emailLog');
+const health = require('../health');
+const announcement = require('../announcement');
+const { sharedStore } = require('../sessionStore');
 const orgAdmin = require('../orgAdmin');
 const stats = require('./stats');
 const { requireSiteAdmin } = require('../authMiddleware');
@@ -17,8 +21,9 @@ router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); }
 
 router.get('/users', (req, res) => {
   const db = readDb();
+  const store = sharedStore();
   const list = users.allUsers(db)
-    .map((u) => users.describe(db, u))
+    .map((u) => Object.assign(users.describe(db, u), { signIns: store.countForUser(u.id) }))
     .sort((a, b) => (a.org.name || a.email).localeCompare(b.org.name || b.email));
   res.json({ users: list, orgs: users.listOrgs(db), features: users.FEATURES, auth0: auth0Admin.isConfigured(), mail: mailer.isConfigured() });
 });
@@ -260,6 +265,46 @@ router.post('/users/:id/view-as', (req, res) => {
   res.json({ redirect: '/dashboard' });
 });
 
+// Ends every sign-in a user has, on every device. They stay able to sign
+// in again (unlike disabling them).
+router.post('/users/:id/sign-out-everywhere', (req, res) => {
+  const user = users.getUser(readDb(), req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found.' });
+  const ended = sharedStore().destroyForUser(user.id);
+  activity.log(req.user.email, 'Signed out everywhere', user.email, `${ended} sign-in${ended === 1 ? '' : 's'} ended`);
+  res.json({ ended, self: user.id === req.user.id });
+});
+
+router.get('/problems', (req, res) => {
+  res.json({ problems: orgAdmin.problems() });
+});
+
+router.get('/health', (req, res) => {
+  res.json(health.report());
+});
+
+router.get('/emails', (req, res) => {
+  res.json({ entries: emailLog.list({ limit: Number(req.query.limit) || 200, search: req.query.search || '' }), configured: mailer.isConfigured() });
+});
+
+router.get('/announcement', (req, res) => {
+  res.json({ announcement: announcement.get(), showing: !!announcement.current() });
+});
+
+router.put('/announcement', (req, res) => {
+  const result = announcement.set(req.body || {});
+  if (result.error) return res.status(400).json({ error: result.error });
+  const a = result.announcement;
+  activity.log(req.user.email, 'Set the announcement', '',
+    [a.message.length > 80 ? `${a.message.slice(0, 80)}…` : a.message, a.until ? `until ${a.until}` : 'no end date', a.closable ? 'closable' : 'not closable'].join('; '));
+  res.json({ announcement: a, showing: !!announcement.current() });
+});
+
+router.delete('/announcement', (req, res) => {
+  if (announcement.clear()) activity.log(req.user.email, 'Removed the announcement', '', '');
+  res.json({ announcement: null, showing: false });
+});
+
 router.get('/activity', (req, res) => {
   res.json({ entries: activity.list({ limit: Number(req.query.limit) || 200, search: req.query.search || '' }) });
 });
@@ -272,6 +317,7 @@ router.post('/test-email', async (req, res) => {
   try {
     await mailer.send({
       to,
+      kind: 'test',
       subject: 'Test email from the RTMP Web Player',
       text: `This is a test from ${siteUrl(req)}. Problem alerts (a YouTube or Facebook output that didn't start, or needs reconnecting) will come to this address.`,
     });

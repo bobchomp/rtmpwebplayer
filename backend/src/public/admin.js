@@ -1,4 +1,5 @@
-// The admin panel (/admin): users and the activity log. Site admins only;
+// The admin panel (/admin): users, problems, server health, emails sent,
+// the announcement and the activity log. Site admins only;
 // the API (routes/admin.js) checks that on every request.
 (function () {
   var FEATURE_LABELS = { youtube: 'YouTube', facebook: 'Facebook', publicLink: 'Public Link', signedTokens: 'Signed Tokens' };
@@ -32,13 +33,23 @@
   }
 
   // ---- Tabs ----
+  var TABS = { users: 'Users', server: 'Server', emails: 'Emails', announcement: 'Announcement', activity: 'Activity' };
+  function currentTab() {
+    var t = window.location.hash.replace(/^#\//, '');
+    return TABS[t] ? t : 'users';
+  }
   function showTab() {
-    var tab = window.location.hash === '#/activity' ? 'activity' : 'users';
-    document.getElementById('users-tab').classList.toggle('hidden', tab !== 'users');
-    document.getElementById('activity-tab').classList.toggle('hidden', tab !== 'activity');
+    var tab = currentTab();
+    Object.keys(TABS).forEach(function (t) {
+      document.getElementById(t + '-tab').classList.toggle('hidden', t !== tab);
+    });
     document.querySelectorAll('.admin-tab').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === tab); });
-    document.title = (tab === 'activity' ? 'Activity' : 'Users') + ' · Admin panel · RTMP Web Player';
-    if (tab === 'activity') { loadActivity(); loadUsers(); } else { loadUsers(); loadLive(); }
+    document.title = TABS[tab] + ' · Admin panel · RTMP Web Player';
+    if (tab === 'users') { loadUsers(); loadLive(); loadProblems(); }
+    else if (tab === 'activity') { loadActivity(); loadUsers(); }
+    else if (tab === 'server') loadHealth();
+    else if (tab === 'emails') loadEmails();
+    else if (tab === 'announcement') loadAnnouncement();
   }
   window.addEventListener('hashchange', showTab);
 
@@ -315,6 +326,12 @@
     document.getElementById('user-tools').classList.remove('hidden');
     document.getElementById('user-view-as-btn').classList.toggle('hidden', self);
     document.getElementById('user-delete-btn').classList.toggle('hidden', self);
+    var signOutBtn = document.getElementById('user-signout-btn');
+    signOutBtn.textContent = 'Sign out everywhere' + (u.signIns ? ' (' + u.signIns + ')' : '');
+    signOutBtn.disabled = !u.signIns;
+    signOutBtn.title = u.signIns
+      ? 'Signed in on ' + u.signIns + (u.signIns === 1 ? ' device or browser.' : ' devices or browsers.')
+      : 'Not signed in anywhere.';
     document.getElementById('user-stats-btn').href = '/api/admin/users/' + encodeURIComponent(u.id) + '/stats.csv';
     var meta = document.getElementById('user-meta');
     meta.textContent = 'Added ' + when(u.createdAt) + '. Last signed in: ' + when(u.lastSignInAt) + '. ' +
@@ -414,7 +431,34 @@
       });
     });
   }
-  setInterval(function () { if (!document.getElementById('users-tab').classList.contains('hidden')) loadLive(); }, 15000);
+  setInterval(function () {
+    if (currentTab() === 'users') { loadLive(); loadProblems(); }
+  }, 15000);
+
+  // ---- Problems: outputs whose last attempt failed (orgAdmin.problems) ----
+  function loadProblems() {
+    return api('/api/admin/problems').then(function (data) {
+      var list = document.getElementById('problems-list');
+      list.innerHTML = '';
+      document.getElementById('problems-panel').classList.toggle('hidden', !data.problems.length);
+      data.problems.forEach(function (p) {
+        var row = el('div', 'admin-live-row');
+        row.appendChild(el('span', 'admin-pill warn', p.reconnect ? 'Reconnect' : 'Failed'));
+        var info = el('div', 'admin-live-info');
+        info.appendChild(el('b', '', p.channelName + ' \u00b7 ' + p.platform));
+        info.appendChild(el('span', 'admin-sub', [p.organisation || (p.users[0] && p.users[0].email) || '', p.at ? when(p.at) : ''].filter(Boolean).join(' \u00b7 ')));
+        info.appendChild(el('span', 'admin-sub problem-message', p.message));
+        row.appendChild(info);
+        if (p.users[0]) {
+          var b = el('button', 'secondary', 'View as');
+          b.type = 'button';
+          b.addEventListener('click', function () { viewAs(p.users[0].id); });
+          row.appendChild(b);
+        }
+        list.appendChild(row);
+      });
+    });
+  }
 
   function viewAs(id) {
     api('/api/admin/users/' + encodeURIComponent(id) + '/view-as', { method: 'POST' })
@@ -608,10 +652,165 @@
     activityTimer = setTimeout(loadActivity, 250);
   });
 
+  // ---- Sign out everywhere ----
+  document.getElementById('user-signout-btn').addEventListener('click', function () {
+    var u = state.editing;
+    if (!u) return;
+    var who = u.name || u.email;
+    openAction('Sign ' + who + ' out everywhere?', 'Sign out everywhere', true, function (body) {
+      body.appendChild(el('p', '', 'This ends their sign-in on every device and browser (' + u.signIns +
+        ' right now). They can sign in again straight away, unless you also switch them off.'));
+      if (u.email === state.myEmail) body.appendChild(el('p', 'hint', 'That includes this browser, so you\'ll be signed out too.'));
+    }, function () {
+      return api('/api/admin/users/' + encodeURIComponent(u.id) + '/sign-out-everywhere', { method: 'POST' }).then(function (r) {
+        if (r.self) { window.location.href = '/login'; return; }
+        closeAction();
+        u.signIns = 0;
+        var b = document.getElementById('user-signout-btn');
+        b.textContent = 'Signed out (' + r.ended + ')';
+        b.disabled = true;
+        loadUsers();
+      });
+    });
+  });
+
+  // ---- Server ----
+  function bytes(n) {
+    if (n == null) return '?';
+    if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+    if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
+    return Math.max(1, Math.round(n / 1e3)) + ' KB';
+  }
+  function duration(ms) {
+    var m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+    if (d) return d + (d === 1 ? ' day ' : ' days ') + h + (h === 1 ? ' hour' : ' hours');
+    if (h) return h + (h === 1 ? ' hour ' : ' hours ') + (m % 60) + ' min';
+    return (m % 60) + ' min';
+  }
+  function healthCard(grid, title, value, detail, status) {
+    var card = el('div', 'health-card' + (status ? ' is-' + status : ''));
+    card.appendChild(el('span', 'health-title', title));
+    card.appendChild(el('b', 'health-value', value));
+    if (detail) card.appendChild(el('span', 'health-detail', detail));
+    grid.appendChild(card);
+    return card;
+  }
+  function loadHealth() {
+    return api('/api/admin/health').then(function (h) {
+      var grid = document.getElementById('health-grid');
+      grid.innerHTML = '';
+      var d = h.disk;
+      if (d) {
+        var card = healthCard(grid, 'Disk space', bytes(d.free) + ' free (' + d.freePct + '%)',
+          'of ' + bytes(d.total) + '. Saved data ' + bytes(h.dataBytes) + ', uploaded images ' + bytes(h.uploadsBytes) + '.',
+          d.low ? 'bad' : (d.freePct < 20 ? 'warn' : 'ok'));
+        var bar = el('span', 'health-bar');
+        var fill = el('span', 'health-bar-fill');
+        fill.style.width = Math.min(100, Math.max(0, 100 - d.freePct)) + '%';
+        bar.appendChild(fill);
+        card.insertBefore(bar, card.querySelector('.health-detail'));
+      } else {
+        healthCard(grid, 'Disk space', 'Couldn\'t check', '', 'warn');
+      }
+      var v = h.version;
+      healthCard(grid, 'Deployed version', v ? v.commit : 'Not recorded',
+        v ? [v.subject, v.date ? 'committed ' + when(v.date) : '', v.deployedAt ? 'deployed ' + when(v.deployedAt) : ''].filter(Boolean).join(' \u00b7 ')
+          : 'deploy.sh records this from the next deploy.', v ? '' : 'warn');
+      healthCard(grid, 'Running for', duration(Date.now() - Date.parse(h.startedAt)), 'Since ' + when(h.startedAt) + '. Node ' + h.node + '.');
+      healthCard(grid, 'Memory', bytes(h.memory.free) + ' free', 'of ' + bytes(h.memory.total) + ' on the server.',
+        h.memory.free / h.memory.total < 0.1 ? 'warn' : '');
+      healthCard(grid, 'Email', h.email.configured ? 'Connected' : 'Not set up',
+        h.email.configured ? 'Sends from ' + h.email.from + '. Alerts go to ' + h.email.alertsTo + (h.email.alertsTo === 1 ? ' address.' : ' addresses.')
+          : 'RESEND_API_KEY and EMAIL_FROM aren\'t set, so no invites or alerts are sent.',
+        h.email.configured ? 'ok' : 'warn');
+      healthCard(grid, 'Auth0', h.auth0.login && h.auth0.management ? 'Connected' : (h.auth0.login ? 'Sign-in only' : 'Not set up'),
+        h.auth0.management ? 'Sign-in and user management (logins, invites) both set up.'
+          : 'The Management API app isn\'t set up, so the admin panel can\'t make logins.',
+        h.auth0.login && h.auth0.management ? 'ok' : 'warn');
+      document.getElementById('server-checked').textContent = 'Checked ' + new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    });
+  }
+  document.getElementById('server-refresh-btn').addEventListener('click', loadHealth);
+
+  // ---- Emails sent ----
+  var EMAIL_KINDS = { invite: 'Set-password link', alert: 'Problem alert', test: 'Test email' };
+  var emailsBody = document.getElementById('emails-body');
+  var emailsSearch = document.getElementById('emails-search');
+  var emailsTimer = null;
+  function loadEmails() {
+    return api('/api/admin/emails?limit=500&search=' + encodeURIComponent(emailsSearch.value.trim())).then(function (data) {
+      document.getElementById('emails-not-configured').classList.toggle('hidden', data.configured);
+      document.getElementById('emails-empty').classList.toggle('hidden', data.entries.length > 0);
+      emailsBody.innerHTML = '';
+      data.entries.forEach(function (e) {
+        var tr = el('tr', e.ok ? '' : 'is-warning');
+        tr.appendChild(el('td', 'admin-nowrap', when(e.at)));
+        tr.appendChild(el('td', '', e.to));
+        tr.appendChild(el('td', '', e.subject));
+        tr.appendChild(el('td', 'admin-nowrap', EMAIL_KINDS[e.kind] || 'Other'));
+        tr.appendChild(el('td', 'admin-sub-cell', e.ok ? 'Sent' : 'Not sent: ' + e.error));
+        emailsBody.appendChild(tr);
+      });
+    });
+  }
+  emailsSearch.addEventListener('input', function () {
+    clearTimeout(emailsTimer);
+    emailsTimer = setTimeout(loadEmails, 250);
+  });
+
+  // ---- Announcement ----
+  var annMessage = document.getElementById('announcement-message');
+  var annUntil = document.getElementById('announcement-until');
+  var annClosable = document.getElementById('announcement-closable');
+  var annError = document.getElementById('announcement-error');
+  var annRemove = document.getElementById('announcement-remove-btn');
+  function showAnnouncement(data) {
+    var a = data.announcement;
+    annMessage.value = a ? a.message : '';
+    annUntil.value = a ? a.until : '';
+    annClosable.checked = a ? !!a.closable : true;
+    annRemove.classList.toggle('hidden', !a);
+    annError.classList.add('hidden');
+    var state = document.getElementById('announcement-state');
+    if (!a) state.textContent = 'None set';
+    else if (data.showing) state.textContent = a.until ? 'Showing until the end of ' + new Date(a.until + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Showing';
+    else state.textContent = 'Ended, no longer shown';
+  }
+  function loadAnnouncement() {
+    return api('/api/admin/announcement').then(showAnnouncement);
+  }
+  document.getElementById('announcement-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var btn = document.getElementById('announcement-save-btn');
+    btn.disabled = true;
+    api('/api/admin/announcement', {
+      method: 'PUT',
+      body: JSON.stringify({ message: annMessage.value, until: annUntil.value, closable: annClosable.checked }),
+    }).then(function (data) {
+      showAnnouncement(data);
+      btn.textContent = 'Saved';
+      setTimeout(function () { btn.textContent = 'Save'; }, 2000);
+    }).catch(function (err) {
+      annError.textContent = err.message;
+      annError.classList.remove('hidden');
+    }).then(function () { btn.disabled = false; });
+  });
+  annRemove.addEventListener('click', function () {
+    openAction('Remove the announcement?', 'Remove', true, function (body) {
+      body.appendChild(el('p', '', 'It disappears from every dashboard straight away.'));
+    }, function () {
+      return api('/api/admin/announcement', { method: 'DELETE' }).then(function (data) {
+        closeAction();
+        showAnnouncement(data);
+      });
+    });
+  });
+
   // ---- Start ----
   api('/api/me').then(function (me) {
     if (!me.authenticated) { window.location.href = '/login'; return; }
     if (!me.isSiteAdmin) { window.location.href = '/dashboard'; return; }
+    state.myEmail = me.email;
     document.getElementById('admin-view').classList.remove('hidden');
     showTab();
   });

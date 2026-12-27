@@ -115,5 +115,15 @@ fi
 DEPS_FLAG=()
 [ "$REBUILD_RTMP" = false ] && DEPS_FLAG=(--no-deps)
 
+# What's being deployed, for the admin panel's Server tab (health.js).
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  printf '{"commit":"%s","subject":"%s","date":"%s","branch":"%s","deployedAt":"%s"}\n' \
+    "$(git rev-parse --short HEAD)" \
+    "$(git log -1 --format=%s | sed 's/[\\"]/ /g' | cut -c1-120)" \
+    "$(git log -1 --format=%cI)" \
+    "$(git rev-parse --abbrev-ref HEAD)" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > backend/src/version.json
+fi
+
 echo "Deploying..."
 docker compose up -d --build "${DEPS_FLAG[@]}" "${ARGS[@]}"

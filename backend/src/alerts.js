@@ -27,6 +27,7 @@ async function outputProblem({ channel, platform, message, reconnect }) {
     const site = siteUrl();
     await mailer.send({
       to,
+      kind: 'alert',
       subject: reconnect ? `${platform} needs reconnecting: ${name}` : `${platform} didn't start: ${name}`,
       text: [
         reconnect
@@ -45,4 +46,33 @@ async function outputProblem({ channel, platform, message, reconnect }) {
   }
 }
 
-module.exports = { outputProblem };
+// The server's disk is nearly full (health.js checks it every 15 minutes).
+// At most once a day while it stays low.
+const DISK_REPEAT_MS = 24 * 60 * 60 * 1000;
+let diskAlertAt = 0;
+
+async function diskLow({ freePct, freeBytes }) {
+  try {
+    const to = mailer.alertRecipients();
+    if (!mailer.isConfigured() || !to.length) return;
+    if (Date.now() - diskAlertAt < DISK_REPEAT_MS) return;
+    diskAlertAt = Date.now();
+    const gb = (freeBytes / 1e9).toFixed(1);
+    const site = siteUrl();
+    await mailer.send({
+      to,
+      kind: 'alert',
+      subject: `The streaming server is running out of disk space (${freePct}% free)`,
+      text: [
+        `The server has ${gb} GB (${freePct}%) of its disk left. If it fills up, streams stop working.`,
+        'Old uploaded images, Docker images left over from earlier deploys, and backups are the usual things to clear.',
+        site ? `Admin panel: ${site}/admin#/server` : '',
+        'You\'ll get this email at most once a day while the disk stays low.',
+      ].filter(Boolean).join('\n\n'),
+    });
+  } catch (err) {
+    console.error(`[alerts] Couldn't send the disk space alert: ${err.message}`);
+  }
+}
+
+module.exports = { outputProblem, diskLow };

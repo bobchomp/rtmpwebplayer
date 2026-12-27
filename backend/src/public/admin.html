@@ -25,6 +25,9 @@
     </h1>
     <div class="header-actions">
       <a href="#/users" class="secondary admin-tab" data-tab="users">Users</a>
+      <a href="#/server" class="secondary admin-tab" data-tab="server">Server</a>
+      <a href="#/emails" class="secondary admin-tab" data-tab="emails">Emails</a>
+      <a href="#/announcement" class="secondary admin-tab" data-tab="announcement">Announcement</a>
       <a href="#/activity" class="secondary admin-tab" data-tab="activity">Activity</a>
       <a href="/dashboard" class="secondary">My channels</a>
       <a href="/auth/logout" class="secondary">Log out</a>
@@ -32,6 +35,13 @@
   </header>
 
   <section id="users-tab" class="admin-section">
+    <div class="panel admin-live admin-problems hidden" id="problems-panel">
+      <div class="admin-toolbar">
+        <h3>Problems <span class="hint">YouTube and Facebook outputs that aren't working</span></h3>
+      </div>
+      <div class="admin-live-list" id="problems-list"></div>
+    </div>
+
     <div class="panel admin-live">
       <div class="admin-toolbar">
         <h3>Live now <span class="hint" id="live-count"></span></h3>
@@ -52,6 +62,68 @@
         </table>
       </div>
       <p class="hint hidden" id="users-empty">No users match.</p>
+    </div>
+  </section>
+
+  <section id="server-tab" class="admin-section hidden">
+    <div class="panel">
+      <div class="admin-toolbar">
+        <h3>Server <span class="hint" id="server-checked"></span></h3>
+        <button type="button" class="secondary" id="server-refresh-btn">Check again</button>
+      </div>
+      <div class="health-grid" id="health-grid"></div>
+      <p class="hint">You're emailed if free disk space drops under 10% (at most once a day). Clearing old Docker images on the server with <code>docker image prune -a</code> usually frees the most.</p>
+    </div>
+  </section>
+
+  <section id="emails-tab" class="admin-section hidden">
+    <div class="panel">
+      <div class="admin-toolbar">
+        <h3>Emails sent <span class="hint">Set-password links, problem alerts and test emails, kept for 12 months</span></h3>
+        <input type="text" id="emails-search" placeholder="Search by email or subject" aria-label="Search emails">
+      </div>
+      <p class="hint hidden" id="emails-not-configured">Email isn't set up on this site (RESEND_API_KEY and EMAIL_FROM), so nothing is sent.</p>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>When</th><th>To</th><th>Subject</th><th>Type</th><th>Result</th></tr></thead>
+          <tbody id="emails-body"></tbody>
+        </table>
+      </div>
+      <p class="hint hidden" id="emails-empty">No emails yet.</p>
+      <p class="hint">Sent means Resend accepted the email. If someone still can't find it, ask them to check their junk folder.</p>
+    </div>
+  </section>
+
+  <section id="announcement-tab" class="admin-section hidden">
+    <div class="panel announcement-panel">
+      <div class="admin-toolbar">
+        <h3>Announcement <span class="hint" id="announcement-state"></span></h3>
+      </div>
+      <p class="hint">Shown at the top of every user's dashboard. Viewers never see it.</p>
+      <form id="announcement-form" class="announcement-form">
+        <label>Message
+          <textarea class="prose-textarea" id="announcement-message" rows="3" maxlength="500" placeholder="For example: Maintenance on Tuesday 10–11pm. Streams may drop during that hour."></textarea>
+        </label>
+        <label>Show until (the last day it's shown)
+          <input type="date" id="announcement-until">
+        </label>
+        <span class="hint">Leave empty to show it until you remove it.</span>
+        <div class="output-row">
+          <div class="output-info">
+            <span class="output-name">Users can close it</span>
+            <span class="hint">Each user can close it on their device. It comes back if you change the message.</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="announcement-closable" aria-label="Users can close it" checked>
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        <p class="user-form-error hidden" id="announcement-error" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="secondary danger hidden" id="announcement-remove-btn">Remove</button>
+          <button type="submit" id="announcement-save-btn">Save</button>
+        </div>
+      </form>
     </div>
   </section>
 
@@ -148,6 +220,7 @@
     <div class="user-tools hidden" id="user-tools">
       <button type="button" class="secondary" id="user-view-as-btn">View as them</button>
       <button type="button" class="secondary" id="user-move-btn">Move channels</button>
+      <button type="button" class="secondary" id="user-signout-btn">Sign out everywhere</button>
       <a class="secondary button-link" id="user-stats-btn" href="#" download>Download their stats</a>
       <button type="button" class="secondary danger" id="user-delete-btn">Delete user</button>
     </div>

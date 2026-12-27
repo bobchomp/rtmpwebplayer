@@ -1,6 +1,7 @@
 const express = require('express');
 
 const { readDb } = require('../db');
+const announcement = require('../announcement');
 const users = require('../users');
 const activity = require('../activity');
 const { signedInUser } = require('../authMiddleware');
@@ -26,6 +27,8 @@ router.get('/me', (req, res) => {
     orgName: (org && org.name) || '',
     isSiteAdmin: users.isSiteAdmin(user.email),
     features: users.orgFeatures(db, user.org),
+    // The site admins' message for every dashboard (announcement.js).
+    announcement: announcement.current(),
   });
 });
 

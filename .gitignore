@@ -3,3 +3,4 @@ node_modules/
 backend/data/
 backend/uploads/
 *.log
+backend/src/version.json

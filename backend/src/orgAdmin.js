@@ -143,4 +143,36 @@ function liveNow() {
   });
 }
 
-module.exports = { moveChannels, deletePlan, deleteUser, liveNow };
+const PLATFORM_NAMES = { youtube: 'YouTube', facebook: 'Facebook' };
+
+// The admin panel's Problems tab: every switched-on output whose last
+// attempt failed (it didn't start, needs reconnecting, or couldn't update
+// its title or thumbnail). An output drops off once it works again, or is
+// switched off or deleted.
+function problems() {
+  const db = readDb();
+  const list = [];
+  Object.values(db.channels || {}).forEach((c) => {
+    (c.outputs || []).forEach((o) => {
+      const s = o.lastStatus;
+      if (o.enabled === false || !s || s.ok !== false) return;
+      const org = users.getOrg(db, c.owner);
+      const members = users.allUsers(db).filter((u) => u.org === c.owner);
+      list.push({
+        channelId: c.id,
+        channelName: c.name,
+        organisation: (org && org.name) || '',
+        users: members.map((u) => ({ id: u.id, email: u.email, name: u.name })),
+        platform: PLATFORM_NAMES[o.type] || o.name || o.type || 'Output',
+        outputName: o.name || '',
+        message: s.message || '',
+        at: s.at || null,
+        url: s.url || null,
+        reconnect: /reconnect/i.test(s.message || ''),
+      });
+    });
+  });
+  return list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+
+module.exports = { moveChannels, deletePlan, deleteUser, liveNow, problems };
