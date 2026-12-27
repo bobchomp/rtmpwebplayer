@@ -28,7 +28,8 @@ function currentCounts(channel) {
       outputs[o.id] = platformStats.currentViewers(o.type, o.broadcastId);
     }
   });
-  return { website: counts.website, outputs };
+  // The audio player: listeners, while it's switched on.
+  return { website: counts.website, audio: channel.audioEnabled ? counts.audio : null, outputs };
 }
 
 function sourceName(output) {
@@ -41,8 +42,12 @@ function newSession(startedAt) {
 }
 
 function takeSample(session, channel) {
-  const { website, outputs } = currentCounts(channel);
+  const { website, audio, outputs } = currentCounts(channel);
   const c = { website };
+  if (audio != null) {
+    c.audio = audio;
+    session.sourceNames.audio = 'Audio player';
+  }
   Object.keys(outputs).forEach((id) => {
     if (outputs[id] != null) c[id] = outputs[id];
   });
@@ -134,6 +139,10 @@ function summary(channel) {
   const websiteViews = plays.listPlays({ channelId: channel.id, from: new Date(startMs - 60 * 1000).toISOString() })
     .filter((p) => p.platform === 'website' && new Date(p.firstPlayAt).getTime() <= endMs + 60 * 1000).length;
 
+  // One row per listener per service, for the audio player.
+  const audioListens = plays.listPlays({ channelId: channel.id, from: new Date(startMs - 60 * 1000).toISOString() })
+    .filter((p) => p.platform === 'audio' && new Date(p.firstPlayAt).getTime() <= endMs + 60 * 1000).length;
+
   // YouTube/Facebook broadcasts made for this stream. Their view totals
   // arrive about 10 minutes after the stream ends, then keep updating.
   const platforms = Object.values(db.platformBroadcasts || {})
@@ -157,6 +166,7 @@ function summary(channel) {
     sources,
     samples: session.samples,
     websiteViews,
+    audioListens,
     platforms,
   };
 }

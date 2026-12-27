@@ -190,6 +190,10 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
   }
+  // The audio player (sound only, on your website): off unless switched on.
+  if (typeof req.body.audioEnabled === 'boolean') {
+    channel.audioEnabled = req.body.audioEnabled;
+  }
   // HTML (the embed code, open to anyone) or Signed Tokens (only viewers
   // with a token from the club site - see signedTokens.js).
   if (req.body.websiteMode === 'html' || req.body.websiteMode === 'tokens') {
@@ -206,14 +210,15 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
 });
 
 // Admin: the order outputs are listed in on the channel page. 'website' is
-// the Your website row; everything else is an output id. Display only.
+// the Your website row, 'audio' the audio player's; everything else is an
+// output id. Display only.
 router.patch('/:id/output-order', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
   const order = req.body && req.body.order;
   if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be a list' });
-  const known = new Set(['website'].concat((channel.outputs || []).map((o) => o.id)));
+  const known = new Set(['website', 'audio'].concat((channel.outputs || []).map((o) => o.id)));
   channel.outputOrder = order.filter((id, i) => typeof id === 'string' && known.has(id) && order.indexOf(id) === i);
   writeDb(db);
   res.json({ outputOrder: channel.outputOrder });
@@ -398,6 +403,7 @@ router.patch('/:id/all-outputs', requireAuth, (req, res) => {
   if (!channel) return res.status(404).json({ error: 'Not found' });
   if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
   channel.embedEnabled = req.body.enabled;
+  channel.audioEnabled = req.body.enabled;
   (channel.outputs || []).forEach((o) => { o.enabled = req.body.enabled; });
   const runs = (channel.outputs || []).map((o) => liveOutputs.applySwitch(channel, o)).filter(Boolean);
   writeDb(db);
@@ -589,8 +595,9 @@ router.get('/:id/status', (req, res) => {
   // this needs to be explicit here too.
   res.set('Cache-Control', 'no-store');
   // "Your Website" switched off: the embed player is told the channel is
-  // offline, so it shows the cover image rather than looking broken.
-  const hidden = embedHiddenFor(req, channel, ownsChannel);
+  // offline, so it shows the cover image rather than looking broken. The
+  // audio player (?audio=1) goes by its own switch instead.
+  const hidden = embedHiddenFor(req, channel, ownsChannel, { audio: req.query.audio === '1' });
   const isOwner = ownsChannel(channel, currentAccount(req));
   // Signed Tokens: whether this viewer may watch, and if not, why - so the
   // player can say "watching on another device" or "access has ended".

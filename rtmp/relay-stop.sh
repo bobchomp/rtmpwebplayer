@@ -18,3 +18,7 @@ for PIDFILE in "${PIDDIR}/${STREAM_KEY}-"*.pid; do
   kill "$(cat "$PIDFILE")" 2>/dev/null
   rm -f "$PIDFILE" "${PIDFILE%.pid}.url"
 done
+
+# The audio player's stream (see relay-start.sh), so the next broadcast
+# starts clean. A moment's wait lets its ffmpeg finish exiting first.
+(sleep 2; rm -rf "/tmp/hls-audio/${STREAM_KEY}") &

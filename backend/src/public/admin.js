@@ -420,6 +420,7 @@
         info.appendChild(el('span', 'admin-sub', [c.organisation || (c.users[0] && c.users[0].email) || '', c.title, c.since ? 'since ' + when(c.since) : ''].filter(Boolean).join(' \u00b7 ')));
         row.appendChild(info);
         row.appendChild(el('span', 'admin-live-stat', c.watching + ' watching on the website or Public Link'));
+        if (c.listening != null) row.appendChild(el('span', 'admin-live-stat', c.listening + ' listening on the audio player'));
         row.appendChild(el('span', 'admin-live-stat', c.outputsOn + ' output' + (c.outputsOn === 1 ? '' : 's') + ' on'));
         if (c.users[0]) {
           var b = el('button', 'secondary', 'View as');

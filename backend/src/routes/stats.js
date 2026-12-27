@@ -53,7 +53,9 @@ function viewerFromToken(claims, channel) {
   return { viewerId: claims.sub, matchKey: `stream:${channel.lastLiveAt || ''}`, matchTitle: `Stream on ${when}` };
 }
 
-const PLATFORM_LABELS = { website: 'Website', youtube: 'YouTube', facebook: 'Facebook' };
+const PLATFORM_LABELS = { website: 'Website', audio: 'Audio', youtube: 'YouTube', facebook: 'Facebook' };
+// Counted one row per listener or viewer, with an IP address.
+const PER_PERSON = new Set(['website', 'audio']);
 
 // Website rows are one-row-per-visitor, so each one counts as 1 view and
 // carries its own device type/IP; YouTube/Facebook rows are an aggregate
@@ -64,10 +66,10 @@ const PLATFORM_LABELS = { website: 'Website', youtube: 'YouTube', facebook: 'Fac
 function withDisplayFields(rows) {
   return rows.map((p) => Object.assign({}, p, {
     platformLabel: PLATFORM_LABELS[p.platform] || p.platform,
-    views: p.views != null ? p.views : (p.platform === 'website' ? 1 : null),
+    views: p.views != null ? p.views : (PER_PERSON.has(p.platform) ? 1 : null),
     type: p.type || 'Various',
     // Website rows lose their IP after 13 months (see plays.js).
-    ip: p.ip || (p.platform === 'website' ? 'Deleted' : 'Various'),
+    ip: p.ip || (PER_PERSON.has(p.platform) ? 'Deleted' : 'Various'),
   }));
 }
 
@@ -130,7 +132,7 @@ router.post('/track', (req, res) => {
       channelId,
       ip: clientIp(req),
       userAgent: req.headers['user-agent'] || '',
-      source: req.body.source === 'public-link' ? 'public-link' : 'website',
+      source: ['public-link', 'audio'].includes(req.body.source) ? req.body.source : 'website',
       viewer,
     });
   }

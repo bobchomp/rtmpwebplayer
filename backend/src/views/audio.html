@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__PAGE_TITLE__ · Listen live</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  The audio player (routes/embed.js, /embed/<channel>/audio): a slim bar that
+  plays the stream's sound only, from the sound-only stream the RTMP server
+  makes while the channel's audio player is switched on. Meant for an iframe
+  about 80px high. Same rules as the video player: blocked countries, and
+  Signed Tokens (one device at a time) when the channel uses them.
+-->
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: transparent; }
+  body { font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #fff; }
+  #bar {
+    box-sizing: border-box; height: 100%; min-height: 56px; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px 0 12px; background: #16181c; border-radius: 12px;
+  }
+  #play {
+    flex: none; width: 48px; height: 48px; border-radius: 50%; border: 0; cursor: pointer;
+    background: #fff; color: #16181c; display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  #play:disabled { background: #3a3d44; color: #8a8f99; cursor: default; }
+  #play svg { width: 22px; height: 22px; display: block; }
+  #play .i-pause, #play .i-spin { display: none; }
+  #play.playing .i-play { display: none; }
+  #play.playing .i-pause { display: block; }
+  #play.loading .i-play, #play.loading .i-pause { display: none; }
+  #play.loading .i-spin { display: block; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  #title, #sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title { font-weight: 650; font-size: 15.5px; }
+  #sub { font-size: 13.5px; color: #b9bdc6; }
+  #status { flex: none; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #b9bdc6; font-variant-numeric: tabular-nums; }
+  #live { display: none; background: #e11d2e; color: #fff; font-weight: 700; font-size: 11.5px; letter-spacing: .05em; padding: 4px 7px; border-radius: 4px; }
+  #volume { flex: none; display: flex; align-items: center; gap: 6px; }
+  #mute { width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #mute:hover { background: rgba(255,255,255,.1); }
+  #mute svg { width: 20px; height: 20px; }
+  #slider { width: 84px; accent-color: #fff; }
+  #message { display: none; flex: 1; min-width: 0; font-size: 14px; }
+  #message a, #message button {
+    margin-left: 10px; font: 600 13px/1 inherit; padding: 7px 12px; border-radius: 7px; border: 0;
+    background: #fff; color: #16181c; cursor: pointer; text-decoration: none; white-space: nowrap;
+  }
+  #message [hidden] { display: none; }
+  #bar.stopped #play, #bar.stopped #info, #bar.stopped #status, #bar.stopped #volume { display: none; }
+  #bar.stopped #message { display: block; }
+  @media (max-width: 460px) { #slider { display: none; } #elapsed { display: none; } #bar { gap: 10px; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="play" type="button" aria-label="Play" disabled>
+    <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+    <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6" y="5" width="4.2" height="14" rx="1"/><rect fill="currentColor" x="13.8" y="5" width="4.2" height="14" rx="1"/></svg>
+    <svg class="i-spin" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M12 3a9 9 0 1 1-9 9"/></svg>
+  </button>
+  <div id="info">
+    <span id="title">__CHANNEL_NAME__</span>
+    <span id="sub">Not live right now</span>
+  </div>
+  <div id="status"><span id="live">LIVE</span><span id="elapsed"></span></div>
+  <div id="volume">
+    <button id="mute" type="button" aria-label="Mute">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="mute-path" fill="currentColor" d=""/></svg>
+    </button>
+    <input id="slider" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+  </div>
+  <div id="message" role="status"><span id="message-text"></span><button id="listen-here" type="button" hidden>Listen here instead</button><a id="site-link" target="_top" hidden>Back to the club site</a></div>
+</div>
+<audio id="audio" preload="none"></audio>
+<script src="/vendor/hls.min.js"></script>
+<script>
+(function () {
+  var channelId = "__CHANNEL_ID__";
+  var channelName = __CHANNEL_NAME_JSON__;
+  var pageTitle = __TITLE_JSON__;
+  var pageDescription = __DESCRIPTION_JSON__;
+  // Signed Tokens: { token, sid } for this listener, sent with every request.
+  var access = __ACCESS_JSON__;
+
+  var bar = document.getElementById('bar');
+  var audio = document.getElementById('audio');
+  var playBtn = document.getElementById('play');
+  var titleEl = document.getElementById('title');
+  var subEl = document.getElementById('sub');
+  var liveEl = document.getElementById('live');
+  var elapsedEl = document.getElementById('elapsed');
+  var muteBtn = document.getElementById('mute');
+  var mutePath = document.getElementById('mute-path');
+  var slider = document.getElementById('slider');
+  var messageText = document.getElementById('message-text');
+  var listenHere = document.getElementById('listen-here');
+  var siteLink = document.getElementById('site-link');
+
+  var RETRY_DELAY_MS = 2000;
+  var HEARTBEAT_INTERVAL_MS = 45000;
+  var hls = null;
+  var retryTimer = null;
+  var heartbeatTimer = null;
+  var elapsedTimer = null;
+  var live = false;
+  var wantPlaying = false;
+  var blocked = false;
+  var lastSeenLiveAt = null;
+  var startedAt = null;
+
+  function withAccess(url) {
+    if (!access) return url;
+    return url + (url.indexOf('?') === -1 ? '?' : '&') +
+      'token=' + encodeURIComponent(access.token) + '&sid=' + encodeURIComponent(access.sid);
+  }
+
+  // ---- What the bar says ----
+  function showText() {
+    if (!live) {
+      titleEl.textContent = channelName;
+      subEl.textContent = 'Not live right now';
+    } else {
+      titleEl.textContent = pageTitle || channelName;
+      subEl.textContent = pageDescription || (pageTitle ? channelName : 'Live now');
+    }
+    document.title = (live ? (pageTitle || channelName) + ' · Live' : channelName) + ' · Listen';
+    if ('mediaSession' in navigator && window.MediaMetadata) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: live ? (pageTitle || channelName) : channelName,
+        artist: live ? (pageDescription || channelName) : 'Not live right now',
+      });
+    }
+  }
+
+  function formatElapsed(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+  function tickElapsed() {
+    elapsedEl.textContent = live && startedAt ? formatElapsed(Date.now() - startedAt) : '';
+  }
+
+  function setButton(state) {
+    playBtn.classList.toggle('playing', state === 'playing');
+    playBtn.classList.toggle('loading', state === 'loading');
+    playBtn.setAttribute('aria-label', state === 'idle' ? 'Play' : 'Pause');
+  }
+
+  // ---- Loading the sound-only stream ----
+  // When the bar itself last stopped the audio, so its own pause events
+  // aren't taken for a listener pausing from their lock screen.
+  var stoppedByBarAt = 0;
+  function stopLoading() {
+    stoppedByBarAt = Date.now();
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    if (hls) { hls.destroy(); hls = null; }
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }
+
+  function load() {
+    if (blocked) return;
+    stopLoading();
+    var url = withAccess('/live/' + channelId + '/audio/index.m3u8?_=' + Date.now());
+    if (window.Hls && Hls.isSupported()) {
+      hls = new Hls({ liveDurationInfinity: true, backBufferLength: 30 });
+      var parsed = false;
+      hls.on(Hls.Events.MANIFEST_PARSED, function () {
+        parsed = true;
+        if (wantPlaying) audio.play().catch(function () {});
+      });
+      hls.on(Hls.Events.ERROR, function (event, data) {
+        if (!data || !data.fatal) return;
+        // Signed Tokens: refused - find out why straight away.
+        if (access && data.response && data.response.code === 403) poll();
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && parsed) { hls.startLoad(); return; }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+        // The first pieces can take a few seconds to exist after the stream
+        // starts, so keep trying while it's live and someone wants to listen.
+        hls.destroy();
+        hls = null;
+        if (live && wantPlaying) retryTimer = setTimeout(load, RETRY_DELAY_MS);
+      });
+      hls.loadSource(url);
+      hls.attachMedia(audio);
+    } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
+      audio.src = url;
+      audio.play().catch(function () {});
+    } else {
+      subEl.textContent = 'This browser can\'t play the stream.';
+    }
+  }
+
+  // Starting always loads fresh, so it plays from now, not from where it
+  // was paused. Pausing stops downloading altogether.
+  function play() {
+    if (!live || blocked) return;
+    wantPlaying = true;
+    setButton('loading');
+    load();
+    if (!hls) audio.play().catch(function () {});
+  }
+  function pause() {
+    wantPlaying = false;
+    stopLoading();
+    stopHeartbeat();
+    setButton('idle');
+  }
+
+  playBtn.addEventListener('click', function () {
+    if (wantPlaying) pause(); else play();
+  });
+
+  audio.addEventListener('playing', function () {
+    if (!wantPlaying) return;
+    setButton('playing');
+    startHeartbeat();
+  });
+  audio.addEventListener('waiting', function () { if (wantPlaying) setButton('loading'); });
+  // Native HLS (Safari) has no hls.js to retry through.
+  audio.addEventListener('error', function () {
+    if (hls || !live || !wantPlaying) return;
+    setButton('loading');
+    retryTimer = setTimeout(load, RETRY_DELAY_MS);
+  });
+  // Paused from outside the bar (a phone's lock screen or headphones).
+  audio.addEventListener('pause', function () {
+    if (wantPlaying && Date.now() - stoppedByBarAt > 1000) pause();
+  });
+  if ('mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler('play', play);
+      navigator.mediaSession.setActionHandler('pause', pause);
+    } catch (e) { /* not supported */ }
+  }
+
+  // ---- Volume ----
+  var ICON_ON = 'M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z';
+  var ICON_OFF = 'M4 9v6h4l5 4V5L8 9H4zm12.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z';
+  function showVolume() {
+    var off = audio.muted || audio.volume === 0;
+    mutePath.setAttribute('d', off ? ICON_OFF : ICON_ON);
+    muteBtn.setAttribute('aria-label', off ? 'Unmute' : 'Mute');
+    slider.value = audio.muted ? 0 : audio.volume;
+  }
+  muteBtn.addEventListener('click', function () {
+    if (audio.muted || audio.volume === 0) { audio.muted = false; if (audio.volume === 0) audio.volume = 1; }
+    else audio.muted = true;
+    showVolume();
+  });
+  slider.addEventListener('input', function () {
+    audio.volume = Number(slider.value);
+    audio.muted = audio.volume === 0;
+    showVolume();
+  });
+  showVolume();
+
+  // ---- Counting listeners (Stats, and "listening now") ----
+  function sendTrackPing() {
+    fetch(withAccess('/api/stats/track'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: channelId, source: 'audio' }),
+      keepalive: true,
+    }).catch(function () {});
+  }
+  function startHeartbeat() {
+    if (heartbeatTimer) return;
+    sendTrackPing();
+    heartbeatTimer = setInterval(sendTrackPing, HEARTBEAT_INTERVAL_MS);
+  }
+  function stopHeartbeat() {
+    if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+  }
+
+  // ---- Live and offline ----
+  function goLive() {
+    live = true;
+    startedAt = lastSeenLiveAt ? new Date(lastSeenLiveAt).getTime() : Date.now();
+    liveEl.style.display = 'inline-block';
+    playBtn.disabled = false;
+    showText();
+    tickElapsed();
+    if (!elapsedTimer) elapsedTimer = setInterval(tickElapsed, 1000);
+    // A new broadcast while listening carries on with it.
+    if (wantPlaying) play(); else setButton('idle');
+  }
+
+  function goOffline() {
+    live = false;
+    stopLoading();
+    stopHeartbeat();
+    if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null; }
+    liveEl.style.display = 'none';
+    elapsedEl.textContent = '';
+    playBtn.disabled = true;
+    wantPlaying = false;
+    setButton('idle');
+    showText();
+  }
+
+  // ---- Signed Tokens: one device at a time; blocked countries ----
+  function showStopped(reason, url, countryMessage) {
+    blocked = true;
+    wantPlaying = false;
+    stopLoading();
+    stopHeartbeat();
+    var otherDevice = reason === 'other-device';
+    messageText.textContent = otherDevice
+      ? 'Now playing on another device signed in to your account, so it has stopped here.'
+      : reason === 'country'
+        ? (countryMessage || 'This stream isn\'t available in your country.')
+        : 'Your access to this stream has ended.';
+    listenHere.hidden = !otherDevice;
+    siteLink.hidden = otherDevice || !url;
+    if (url) siteLink.href = url;
+    bar.classList.add('stopped');
+  }
+
+  listenHere.addEventListener('click', function () {
+    listenHere.disabled = true;
+    fetch('/api/play/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channelId: channelId, token: access.token }),
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        listenHere.disabled = false;
+        if (!data || !data.sid) { showStopped('expired', siteLink.getAttribute('href')); return; }
+        access.sid = data.sid;
+        blocked = false;
+        bar.classList.remove('stopped');
+        lastSeenLiveAt = null;
+        wantPlaying = true;
+        poll();
+      })
+      .catch(function () { listenHere.disabled = false; });
+  });
+
+  function poll() {
+    if (blocked) return;
+    fetch(withAccess('/api/channels/' + channelId + '/status?audio=1'), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || blocked) return;
+        if (data.access === 'country' || (access && data.access && data.access !== 'ok')) {
+          showStopped(data.access, data.siteUrl, data.countryMessage);
+          return;
+        }
+        // Titles edited mid-stream show without a reload.
+        pageTitle = data.title || '';
+        pageDescription = data.description || '';
+        if (data.name) channelName = data.name;
+        var isNew = data.isLive && data.lastLiveAt && data.lastLiveAt !== lastSeenLiveAt;
+        if (data.isLive && (!live || isNew)) {
+          lastSeenLiveAt = data.lastLiveAt;
+          goLive();
+        } else if (!data.isLive && live) {
+          goOffline();
+        } else {
+          showText();
+        }
+      })
+      .catch(function () {});
+  }
+
+  showText();
+  poll();
+  setInterval(poll, 5000);
+})();
+</script>
+</body>
+</html>

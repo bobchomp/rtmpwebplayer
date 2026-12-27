@@ -87,13 +87,17 @@ function requestedByEmbed(req) {
 // still works. The Public Link is a separate output and is unaffected.
 // Signed Tokens: hidden from everyone but the owner unless the request
 // carries a valid token and the current session (see signedTokens.js).
-function embedHiddenFor(req, channel, ownsChannel) {
+// The audio player ({ audio: true }) has its own switch, off unless switched
+// on, and follows the same Signed Tokens rules as the video.
+function embedHiddenFor(req, channel, ownsChannel, { audio = false } = {}) {
+  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  if (audio && !channel.audioEnabled && !isOwner) return true;
   if (channel.websiteMode === 'tokens') {
-    if (ownsChannel(channel, req.session && req.session.account)) return false;
+    if (isOwner) return false;
     return !require('./signedTokens').viewerAccess(req, channel).ok;
   }
-  return channel.embedEnabled === false && requestedByEmbed(req)
-    && !ownsChannel(channel, req.session && req.session.account);
+  if (audio) return false;
+  return channel.embedEnabled === false && requestedByEmbed(req) && !isOwner;
 }
 
 module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor };

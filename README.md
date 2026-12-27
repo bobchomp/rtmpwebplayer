@@ -200,6 +200,31 @@ the video automatically. Viewers can unmute/control playback with the
 native video controls (it starts muted so autoplay isn't blocked by
 browsers).
 
+### Audio player
+
+Switch on **Audio player** in a channel's Outputs for a slim bar that plays
+the stream's sound only, for people who want to listen rather than watch.
+Its code is under **Website HTML**:
+
+```html
+<iframe
+  src="https://stream.example.com/embed/<channel-id>/audio"
+  style="width:100%;height:80px;border:0;"
+  allow="autoplay *"
+  loading="lazy">
+</iframe>
+```
+
+While it's on, the RTMP server's `relay-start.sh` runs one more ffmpeg per
+live stream that takes only the sound, re-encodes it to 128 kbps AAC and
+writes a separate HLS stream to `/tmp/hls-audio/<stream key>/`, served at
+`/live/<channel-id>/audio/`. That's about 1 MB a minute per listener,
+against 30-60 MB for video. It follows the channel's Your website choice:
+open with HTML, or needing the same token as the video with Signed Tokens
+(`/embed/<channel-id>/audio?token=...`). Blocked countries apply too.
+Listeners are counted separately, as **Audio** in Stats and "listening" on
+the channel page.
+
 ### Restricting embedding to your own site(s)
 
 By default the embed is playable anywhere - anyone who copies the

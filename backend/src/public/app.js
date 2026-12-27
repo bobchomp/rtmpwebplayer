@@ -509,6 +509,10 @@
 
   var detailOutputsList = document.getElementById('detail-outputs-list');
   var websiteOutputRow = document.getElementById('website-output-row');
+  var audioOutputRow = document.getElementById('audio-output-row');
+  var detailAudioToggle = document.getElementById('detail-audio-toggle');
+  var detailAudioHint = document.getElementById('detail-audio-hint');
+  var detailAudioListeners = document.getElementById('detail-audio-listeners');
   var allOutputsRow = document.getElementById('all-outputs-row');
   var allOutputsToggle = document.getElementById('all-outputs-toggle');
   var draggingOutput = null;
@@ -771,10 +775,10 @@
       .catch(function () {});
   }
 
-  function setViewerPill(pill, count) {
+  function setViewerPill(pill, count, verb) {
     var show = count != null;
     pill.classList.toggle('hidden', !show);
-    if (show) pill.textContent = count + ' watching';
+    if (show) pill.textContent = count + ' ' + (verb || 'watching');
   }
 
   // One pill per output that can be counted. Custom RTMP outputs can't, so
@@ -782,11 +786,12 @@
   function applyViewerPills() {
     var counts = lastViewerCounts && lastViewerCounts.channelId === currentChannelId ? lastViewerCounts : null;
     setViewerPill(detailWebsiteViewers, counts && counts.website);
+    setViewerPill(detailAudioListeners, counts ? counts.audio : null, 'listening');
     var outputs = (counts && counts.outputs) || {};
     // All sources: everyone on every source that has a count.
     var total = null;
     if (counts) {
-      total = counts.website || 0;
+      total = (counts.website || 0) + (counts.audio || 0);
       Object.keys(outputs).forEach(function (id) { if (outputs[id] != null) total += outputs[id]; });
     }
     setViewerPill(document.getElementById('all-sources-viewers'), total);
@@ -1158,7 +1163,7 @@
   var lastSession = null;
   var bottomPollCount = 0;
   var BITRATE_WINDOW_MS = 5 * 60 * 1000;
-  var SERIES_COLOURS = { 'Your website': '--series-website', 'Public Link': '--series-public-link', YouTube: '--series-youtube', Facebook: '--series-facebook' };
+  var SERIES_COLOURS = { 'Your website': '--series-website', 'Public Link': '--series-public-link', YouTube: '--series-youtube', Facebook: '--series-facebook', 'Audio player': '--series-audio' };
 
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -1415,6 +1420,7 @@
       { label: 'Most watching at once', value: formatNumber(peakTotal), note: 'All sources together' },
       { label: 'Website views', value: formatNumber(s.websiteViews), note: 'Your website and Public Link' },
     ];
+    if (s.audioListens) figures.push({ label: 'Audio listens', value: formatNumber(s.audioListens), note: 'The audio player' });
     s.platforms.forEach(function (p) {
       figures.push({
         label: p.name + ' views',
@@ -1730,6 +1736,12 @@
       '<iframe src="' + embedOrigin() + '/embed/' + channel.id + '" ' +
       'style="width:100%;aspect-ratio:16/9;border:0;" ' +
       'allow="autoplay *; fullscreen *" allowfullscreen loading="lazy"></iframe>';
+    document.getElementById('detail-audio-embed-code').value =
+      '<iframe src="' + embedOrigin() + '/embed/' + channel.id + '/audio" ' +
+      'style="width:100%;height:80px;border:0;" allow="autoplay *" loading="lazy"></iframe>';
+    document.getElementById('audio-embed-hint').textContent = channel.audioEnabled
+      ? 'A slim bar that plays the sound only, for people listening rather than watching. It uses far less data than the video.'
+      : 'A slim bar that plays the sound only. Switch on Audio player in Outputs first, or it shows as not live.';
 
     updatePreviewState(channel.isLive, channel.id, channel.publishing);
 
@@ -1750,8 +1762,18 @@
         ? 'Only members with a token from your club site can watch. See Signed Tokens at the top.'
         : 'Click Website HTML for the code to paste into your website.';
 
+    // The audio player: the stream's sound only, on your website, following
+    // the same HTML or Signed Tokens choice as the video.
+    detailAudioToggle.checked = !!channel.audioEnabled;
+    detailAudioHint.textContent = !channel.audioEnabled
+      ? 'Off. Switch on for a sound-only player on your website.'
+      : tokensMode
+        ? 'Sound only. On your club site, use /embed/' + channel.id + '/audio?token=TOKEN with the same token as the video.'
+        : 'Sound only. Click Website HTML for its code.';
+
     var outputs = channel.outputs || [];
     if (websiteOutputRow.parentNode) websiteOutputRow.parentNode.removeChild(websiteOutputRow);
+    if (audioOutputRow.parentNode) audioOutputRow.parentNode.removeChild(audioOutputRow);
     detailOutputsList.innerHTML = '';
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
     // Signed Tokens: no Public Link, so nothing gets round the tokens.
@@ -1760,8 +1782,12 @@
     addOutputTypeFacebookBtn.classList.toggle('hidden', !config.facebookEnabled || !accountFeatures.facebook);
     // Saved order first (see /output-order); anything not in it yet, such
     // as a newly added output, goes at the end. Your website starts on top.
-    var savedOrder = channel.outputOrder || [];
-    var items = [{ id: 'website' }].concat(outputs);
+    var savedOrder = (channel.outputOrder || []).slice();
+    // An order saved before the audio player existed: it goes under Your website.
+    if (savedOrder.indexOf('audio') === -1 && savedOrder.indexOf('website') !== -1) {
+      savedOrder.splice(savedOrder.indexOf('website') + 1, 0, 'audio');
+    }
+    var items = [{ id: 'website' }, { id: 'audio' }].concat(outputs);
     function rank(item) {
       var i = savedOrder.indexOf(item.id);
       return i === -1 ? savedOrder.length + items.indexOf(item) : i;
@@ -1770,6 +1796,10 @@
     items.forEach(function (output) {
       if (output.id === 'website') {
         detailOutputsList.appendChild(websiteOutputRow);
+        return;
+      }
+      if (output.id === 'audio') {
+        detailOutputsList.appendChild(audioOutputRow);
         return;
       }
       if (PLATFORM_OUTPUTS[output.type]) {
@@ -1987,6 +2017,19 @@
           .then(function () { refreshTokensButton(); return refreshChannelDetail(); })
           .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
       });
+    });
+
+    detailAudioToggle.addEventListener('change', function () {
+      var on = detailAudioToggle.checked;
+      api('/api/channels/' + currentChannelId + '/website-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ audioEnabled: on }),
+      })
+        .then(refreshChannelDetail)
+        .catch(function (err) {
+          showAlert(err.message);
+          detailAudioToggle.checked = !on;
+        });
     });
 
     detailWebsiteToggle.addEventListener('change', function () {
@@ -2815,6 +2858,10 @@
         '<iframe\n  src="' + base + '/embed/' + first + '?token=TOKEN"\n' +
         '  style="width:100%;aspect-ratio:16/9;border:0;"\n' +
         '  allow="autoplay *; fullscreen *" allowfullscreen></iframe>';
+      document.getElementById('docs-audio-iframe').textContent =
+        '<iframe\n  src="' + base + '/embed/' + first + '/audio?token=TOKEN"\n' +
+        '  style="width:100%;height:80px;border:0;"\n' +
+        '  allow="autoplay *"></iframe>';
 
       document.getElementById('docs-spec').textContent = [
         'SIGNED TOKENS - INTEGRATION SPEC',
@@ -2827,6 +2874,10 @@
         'Embed:       <iframe src="{player URL}" allow="autoplay *; fullscreen *" allowfullscreen',
         '               style="width:100%;aspect-ratio:16/9;border:0;"></iframe>',
         'Page:        must be https, on a domain listed under Manage > Club site.',
+        'Audio:       ' + base + '/embed/{CHANNEL_ID}/audio?token={JWT} - sound only, same',
+        '             token and rules. Only plays while the channel\'s Audio player is on.',
+        '             <iframe src="{audio URL}" allow="autoplay *"',
+        '               style="width:100%;height:80px;border:0;"></iframe>',
         '',
         'JWT:         compact JWS, header {"alg":"HS256","typ":"JWT"}, HMAC-SHA256',
         '             with the shared secret (server-side only; env RWP_TOKEN_SECRET).',

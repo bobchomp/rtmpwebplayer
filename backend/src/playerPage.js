@@ -5,6 +5,7 @@ const TEMPLATE = fs.readFileSync(
   path.join(__dirname, 'views', 'embed.html'),
   'utf8'
 );
+const AUDIO_TEMPLATE = fs.readFileSync(path.join(__dirname, 'views', 'audio.html'), 'utf8');
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({
@@ -54,4 +55,19 @@ function buildPlayerHtml(channel, options = {}) {
       : 'null'));
 }
 
-module.exports = { buildPlayerHtml };
+// The audio player (routes/embed.js): the same values, in its own page.
+function buildAudioPlayerHtml(channel, options = {}) {
+  const description = channel.description || '';
+  return AUDIO_TEMPLATE
+    .replace(/__CHANNEL_ID__/g, () => channel.id)
+    .replace(/__CHANNEL_NAME__/g, () => escapeHtml(channel.name))
+    .replace(/__PAGE_TITLE__/g, () => escapeHtml(channel.title || channel.name))
+    .replace(/__CHANNEL_NAME_JSON__/g, () => escapeForInlineScript(channel.name))
+    .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channel.title || ''))
+    .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description))
+    .replace(/__ACCESS_JSON__/g, () => (options.access
+      ? JSON.stringify(options.access).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+      : 'null'));
+}
+
+module.exports = { buildPlayerHtml, buildAudioPlayerHtml };

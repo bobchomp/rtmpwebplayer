@@ -142,6 +142,9 @@ router.get('/relay-targets', (req, res) => {
     }
   });
 
+  // The audio player: relay-start.sh makes a sound-only HLS stream for it.
+  if (channel.audioEnabled) lines.push('audio\taudio-hls');
+
   res.type('text/plain').send(lines.join('\n'));
 });
 

@@ -136,8 +136,10 @@ function liveNow() {
       since: c.lastLiveAt || null,
       organisation: (org && org.name) || '',
       users: members.map((u) => ({ id: u.id, email: u.email, name: u.name })),
-      // Website and Public Link viewers together.
-      watching: Object.values(plays.countActiveViewers(c.id)).reduce((a, b) => a + b, 0),
+      // Website and Public Link viewers together; audio player listeners
+      // apart.
+      watching: (() => { const n = plays.countActiveViewers(c.id); return n.website + n['public-link']; })(),
+      listening: c.audioEnabled ? plays.countActiveViewers(c.id).audio : null,
       outputsOn: (c.outputs || []).filter((o) => o.enabled !== false).length,
     };
   });
