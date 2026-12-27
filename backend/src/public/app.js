@@ -2643,6 +2643,65 @@
     });
   });
 
+  // The documentation as plain text (Markdown-style headings, lists, tables
+  // and code blocks), read from the page as shown, so the download always
+  // matches it, values included.
+  function docsAsText(root) {
+    function inline(node) {
+      var out = '';
+      Array.prototype.forEach.call(node.childNodes, function (n) {
+        if (n.nodeType === 3) { out += n.nodeValue; return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.tagName;
+        if (tag === 'CODE') out += '`' + n.textContent + '`';
+        else if (tag === 'B' || tag === 'STRONG') out += '**' + inline(n) + '**';
+        else if (tag === 'A') out += inline(n) + (n.href && n.href.indexOf('http') === 0 ? ' (' + n.href + ')' : '');
+        else if (tag === 'DIV' || tag === 'BR') out += (out ? '; ' : '') + inline(n);
+        else out += inline(n);
+      });
+      return out.replace(/\s+/g, ' ').trim();
+    }
+    var blocks = [];
+    function walk(node) {
+      Array.prototype.forEach.call(node.children, function (el) {
+        if (el.hasAttribute('data-docs-skip') || el.classList.contains('hidden')) return;
+        var tag = el.tagName;
+        if (tag === 'H2') blocks.push('# ' + inline(el));
+        else if (tag === 'H3') blocks.push('## ' + inline(el));
+        else if (tag === 'H4') blocks.push('### ' + inline(el));
+        else if (tag === 'P') blocks.push(inline(el));
+        else if (tag === 'UL' || tag === 'OL') {
+          blocks.push(Array.prototype.map.call(el.children, function (li, i) {
+            return (tag === 'OL' ? (i + 1) + '. ' : '- ') + inline(li);
+          }).join('\n'));
+        } else if (tag === 'PRE') blocks.push('```\n' + el.textContent.replace(/\s+$/, '') + '\n```');
+        else if (tag === 'TABLE') {
+          var rows = Array.prototype.map.call(el.querySelectorAll('tr'), function (tr) {
+            return '| ' + Array.prototype.map.call(tr.children, function (c) { return inline(c).replace(/\|/g, '\\|'); }).join(' | ') + ' |';
+          });
+          var head = el.querySelector('thead tr');
+          if (head) rows.splice(1, 0, '|' + Array.prototype.map.call(head.children, function () { return ' --- |'; }).join(''));
+          blocks.push(rows.join('\n'));
+        } else walk(el);
+      });
+    }
+    walk(root);
+    return blocks.filter(Boolean).join('\n\n') + '\n';
+  }
+
+  document.getElementById('docs-download-btn').addEventListener('click', function () {
+    var text = 'Downloaded from ' + window.location.origin + ' on ' + new Date().toISOString().slice(0, 10) + '.\n\n' +
+      docsAsText(tokensDocsView.querySelector('.tokens-docs'));
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'signed-tokens-documentation.txt';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+
   function loadTokensDocs() {
     var base = embedOrigin();
     return api('/api/account/signed-tokens').then(function (data) {
