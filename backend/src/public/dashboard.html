@@ -985,6 +985,31 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
     <h3>Channel settings</h3>
 
     <section class="settings-section">
+      <h4>When you open this channel</h4>
+      <p class="hint">Questions asked when you open this channel's page, at most once every 2 hours.</p>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Ask for the titles</span>
+          <span class="hint">The sermon title and minister for this stream.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-prompt-titles" aria-label="Ask for the titles">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Ask which live thumbnail to use</span>
+          <span class="hint">Only when the channel has more than one.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-prompt-thumbnail" aria-label="Ask which live thumbnail to use">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="settings-section">
       <h4>Blocked countries</h4>
       <p class="hint">Viewers in these countries can't watch this channel, on your website or the Public Link. Choosing United Kingdom also blocks the Isle of Man, Jersey and Guernsey. Location comes from the viewer's internet address, so a VPN can get round it.</p>
       <div class="country-chips" id="settings-country-chips"></div>

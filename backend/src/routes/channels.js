@@ -151,8 +151,8 @@ router.patch('/:id', requireAuth, (req, res) => {
   res.json(channel);
 });
 
-// Admin: the channel's Settings window - blocked countries and, for Signed
-// Tokens channels, the watermarks.
+// Admin: the channel's Settings window - the prompts on opening the channel,
+// blocked countries and, for Signed Tokens channels, the watermarks.
 router.patch('/:id/settings', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
@@ -168,6 +168,12 @@ router.patch('/:id/settings', requireAuth, (req, res) => {
   if (typeof body.watermarkCorner === 'boolean') channel.watermarkCorner = body.watermarkCorner;
   if (body.watermarkStrength === 'subtle' || body.watermarkStrength === 'standard') channel.watermarkStrength = body.watermarkStrength;
   if (typeof body.watermarkCode === 'boolean') channel.watermarkCode = body.watermarkCode;
+  // The title and live thumbnail prompts: on unless switched off, so only
+  // false is stored.
+  ['promptTitles', 'promptThumbnail'].forEach((key) => {
+    if (body[key] === true) delete channel[key];
+    else if (body[key] === false) channel[key] = false;
+  });
   writeDb(db);
   res.json(channel);
 });

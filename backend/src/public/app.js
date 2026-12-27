@@ -493,6 +493,8 @@
   var settingsWatermarkCorner = document.getElementById('settings-watermark-corner');
   var settingsWatermarkStrength = document.getElementById('settings-watermark-strength');
   var settingsWatermarkCode = document.getElementById('settings-watermark-code');
+  var settingsPromptTitles = document.getElementById('settings-prompt-titles');
+  var settingsPromptThumbnail = document.getElementById('settings-prompt-thumbnail');
   var currentChannelData = null;
   var settingsCountries = [];
   var editMetadataBtn = document.getElementById('edit-metadata-btn');
@@ -680,6 +682,7 @@
   }
 
   function maybeShowTitlePopup(channel) {
+    if (channel.promptTitles === false) return false; // switched off in Settings
     var dismissedUntil = Number(localStorage.getItem(titlePopupStorageKey(channel.id)));
     if (dismissedUntil && Date.now() < dismissedUntil) return false;
     openMetadataModal(channel);
@@ -687,6 +690,7 @@
   }
 
   function maybeShowThumbPopup(channel) {
+    if (channel.promptThumbnail === false) return; // switched off in Settings
     if ((channel.liveThumbnails || []).length < 2) return;
     var dismissedUntil = Number(localStorage.getItem(thumbPopupStorageKey(channel.id)));
     if (dismissedUntil && Date.now() < dismissedUntil) return;
@@ -2029,6 +2033,8 @@
           watermarkCorner: settingsWatermarkCorner.checked,
           watermarkStrength: settingsWatermarkStrength.value,
           watermarkCode: settingsWatermarkCode.checked,
+          promptTitles: settingsPromptTitles.checked,
+          promptThumbnail: settingsPromptThumbnail.checked,
         }),
       })
         .then(function () {
@@ -2267,6 +2273,9 @@
     settingsWatermarkStrength.value = c.watermarkStrength || 'standard';
     settingsWatermarkStrength.syncAppSelect();
     settingsWatermarkCode.checked = !!c.watermarkCode;
+    // On unless switched off.
+    settingsPromptTitles.checked = c.promptTitles !== false;
+    settingsPromptThumbnail.checked = c.promptThumbnail !== false;
     var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
     watermarkSection.classList.toggle('disabled', !tokensMode);
     document.getElementById('settings-watermark-note').textContent = tokensMode
