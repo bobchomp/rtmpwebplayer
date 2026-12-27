@@ -501,6 +501,9 @@
   var metadataDescriptionInput = document.getElementById('metadata-description-input');
   var metadataSaveBtn = document.getElementById('metadata-save-btn');
   var metadataCancelBtn = document.getElementById('metadata-cancel-btn');
+  var metadataModalHeading = document.getElementById('metadata-modal-heading');
+  var metadataModalHint = document.getElementById('metadata-modal-hint');
+  var metadataPromptChannel = null; // set while it's open as the prompt on opening a channel
 
   var detailOutputsList = document.getElementById('detail-outputs-list');
   var websiteOutputRow = document.getElementById('website-output-row');
@@ -554,7 +557,8 @@
     currentChannelId = channelId;
     wireDetailEventListeners();
     return refreshChannelDetail().then(function (channel) {
-      if (channel) maybeShowThumbPopup(channel);
+      // First the titles, then (once that's closed) the thumbnail.
+      if (channel && !maybeShowTitlePopup(channel)) maybeShowThumbPopup(channel);
       // Back from Facebook's sign-in with several Pages to choose from.
       if (/\/facebook-page$/.test(window.location.hash)) showFacebookPagePicker();
     });
@@ -643,6 +647,44 @@
 
       thumbPickerGallery.appendChild(item);
     });
+  }
+
+  // Like the thumbnail prompt: opening a channel's page asks for this
+  // stream's title and description, at most once per channel per browser
+  // every couple of hours. Returns true if it opened.
+  function titlePopupStorageKey(channelId) {
+    return 'titlePopupUntil:' + channelId;
+  }
+
+  function openMetadataModal(promptChannel) {
+    metadataPromptChannel = promptChannel || null;
+    metadataModalHeading.textContent = promptChannel ? 'Set the titles for this stream' : 'Title & description';
+    metadataModalHint.textContent = promptChannel
+      ? 'Check these before you go live. They show on your website and Public Link, and are sent to YouTube and Facebook. You can change them any time, even mid-stream.'
+      : 'Shown under the player on your website and Public Link, used in link previews, and sent to YouTube and Facebook.';
+    metadataCancelBtn.textContent = promptChannel ? 'Keep current' : 'Cancel';
+    metadataTitleInput.value = currentChannelMetadata.title;
+    metadataDescriptionInput.value = currentChannelMetadata.description;
+    metadataModalBackdrop.classList.remove('hidden');
+    metadataTitleInput.focus();
+  }
+
+  // Closes the title window; if it was the prompt, remembers that and
+  // moves on to the thumbnail prompt.
+  function closeMetadataModal(channel) {
+    metadataModalBackdrop.classList.add('hidden');
+    var prompted = metadataPromptChannel;
+    metadataPromptChannel = null;
+    if (!prompted) return;
+    localStorage.setItem(titlePopupStorageKey(prompted.id), String(Date.now() + THUMB_POPUP_REMEMBER_MS));
+    if (prompted.id === currentChannelId) maybeShowThumbPopup(channel || prompted);
+  }
+
+  function maybeShowTitlePopup(channel) {
+    var dismissedUntil = Number(localStorage.getItem(titlePopupStorageKey(channel.id)));
+    if (dismissedUntil && Date.now() < dismissedUntil) return false;
+    openMetadataModal(channel);
+    return true;
   }
 
   function maybeShowThumbPopup(channel) {
@@ -1998,16 +2040,13 @@
     });
 
     editMetadataBtn.addEventListener('click', function () {
-      metadataTitleInput.value = currentChannelMetadata.title;
-      metadataDescriptionInput.value = currentChannelMetadata.description;
-      metadataModalBackdrop.classList.remove('hidden');
+      openMetadataModal(null);
     });
     metadataCancelBtn.addEventListener('click', function () {
-      metadataModalBackdrop.classList.add('hidden');
+      closeMetadataModal(null);
     });
-    metadataModalBackdrop.addEventListener('click', function (e) {
-      if (e.target === metadataModalBackdrop) metadataModalBackdrop.classList.add('hidden');
-    });
+    // No closing on a click outside it: a stray click would lose what's
+    // been typed. Keep current / Cancel or Save close it.
 
     imageRenameCancelBtn.addEventListener('click', closeImageRenameModal);
     imageRenameModalBackdrop.addEventListener('click', function (e) {
@@ -2066,8 +2105,10 @@
         }),
       })
         .then(function () {
-          metadataModalBackdrop.classList.add('hidden');
           return refreshChannelDetail();
+        })
+        .then(function (channel) {
+          closeMetadataModal(channel);
         })
         .catch(function (err) { showAlert(err.message); });
     });
