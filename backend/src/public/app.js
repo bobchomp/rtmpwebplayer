@@ -2045,9 +2045,8 @@
     metadataCancelBtn.addEventListener('click', function () {
       closeMetadataModal(null);
     });
-    metadataModalBackdrop.addEventListener('click', function (e) {
-      if (e.target === metadataModalBackdrop) closeMetadataModal(null);
-    });
+    // No closing on a click outside it: a stray click would lose what's
+    // been typed. Keep current / Cancel or Save close it.
 
     imageRenameCancelBtn.addEventListener('click', closeImageRenameModal);
     imageRenameModalBackdrop.addEventListener('click', function (e) {
