@@ -84,7 +84,8 @@ app.use(
       // 'auto' marks the cookie secure only when the request is actually HTTPS
       // (directly, or via trust-proxied X-Forwarded-Proto from Caddy).
       secure: 'auto',
-      maxAge: 1000 * 60 * 60 * 24 * 7,
+      // How long a dashboard sign-in lasts, from signing in: 21 days.
+      maxAge: 1000 * 60 * 60 * 24 * 21,
     },
   })
 );
