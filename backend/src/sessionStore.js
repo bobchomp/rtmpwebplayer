@@ -87,6 +87,33 @@ class FileSessionStore extends session.Store {
     if (existing && sess && sess.cookie) existing.cookie = JSON.parse(JSON.stringify(sess.cookie));
     if (cb) cb(null);
   }
+
+  // A user's live sign-ins, including a site admin's while they view as
+  // someone else (stored under the viewed user's id).
+  forUser(userId) {
+    const now = Date.now();
+    return [...this.sessions.entries()].filter(([, sess]) => expiresAt(sess) > now && sess
+      && (sess.userId === userId || (sess.viewAs && sess.viewAs.adminUserId === userId)));
+  }
+
+  countForUser(userId) {
+    return this.forUser(userId).length;
+  }
+
+  // Admin panel's "Sign out everywhere". Returns how many were ended.
+  destroyForUser(userId) {
+    const ended = this.forUser(userId);
+    ended.forEach(([sid]) => this.sessions.delete(sid));
+    if (ended.length) this.persist();
+    return ended.length;
+  }
 }
 
-module.exports = { FileSessionStore };
+// The one store the app uses (index.js), shared with the admin panel.
+let shared = null;
+function sharedStore() {
+  if (!shared) shared = new FileSessionStore();
+  return shared;
+}
+
+module.exports = { FileSessionStore, sharedStore };

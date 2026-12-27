@@ -7,7 +7,7 @@ require('./users').migrateFromAdminEmail();
 
 const express = require('express');
 const session = require('express-session');
-const { FileSessionStore } = require('./sessionStore');
+const { sharedStore } = require('./sessionStore');
 const path = require('path');
 const fs = require('fs');
 
@@ -77,7 +77,7 @@ app.use(
     secret: SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
-    store: new FileSessionStore(),
+    store: sharedStore(),
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
@@ -203,3 +203,5 @@ geoip.ensureDatabase();
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => console.log(`Backend listening on :${PORT}`));
+// Emails the site admins if the disk gets nearly full (health.js).
+require('./health').startDiskCheck();

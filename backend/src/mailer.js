@@ -7,6 +7,8 @@
 // admins in ADMIN_ACCOUNT when unset. With no key, the app sends nothing and
 // the admin panel falls back to Auth0's own email.
 
+const emailLog = require('./emailLog');
+
 const RESEND_URL = 'https://api.resend.com/emails';
 
 function isConfigured() {
@@ -31,9 +33,21 @@ function toHtml(text) {
   }).join('');
 }
 
-// Sends one email. to: an address or a list. Throws with Resend's reason.
-async function send({ to, subject, text }) {
+// Sends one email. to: an address or a list. kind: 'invite', 'alert' or
+// 'test', for the admin panel's Emails list. Throws with Resend's reason.
+async function send({ to, subject, text, kind }) {
   if (!isConfigured()) throw new Error('Email isn\'t set up (RESEND_API_KEY and EMAIL_FROM).');
+  try {
+    const result = await deliver({ to, subject, text });
+    emailLog.record({ to, subject, kind, ok: true, id: result && result.id });
+    return result;
+  } catch (err) {
+    emailLog.record({ to, subject, kind, ok: false, error: err.message });
+    throw err;
+  }
+}
+
+async function deliver({ to, subject, text }) {
   const res = await fetch(RESEND_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
@@ -60,6 +74,7 @@ function sendPasswordLink({ to, name, orgName, link, siteUrl }) {
   const what = orgName ? ` for ${orgName}` : '';
   return send({
     to,
+    kind: 'invite',
     subject: 'Set your password for the RTMP Web Player',
     text: [
       hello,

@@ -2964,6 +2964,24 @@
     window.location.href = '/auth/logout';
   });
 
+  // The site admins' message (admin panel → Announcement). A closed one
+  // stays closed on this device until the message is changed.
+  function showAnnouncement(a) {
+    var box = document.getElementById('site-announcement');
+    var closedKey = 'announcementClosed';
+    var closed = null;
+    try { closed = localStorage.getItem(closedKey); } catch (e) { /* private mode */ }
+    if (!a || (a.closable && closed === a.updatedAt)) { box.classList.add('hidden'); return; }
+    document.getElementById('site-announcement-text').textContent = a.message;
+    var close = document.getElementById('site-announcement-close');
+    close.classList.toggle('hidden', !a.closable);
+    close.onclick = function () {
+      try { localStorage.setItem(closedKey, a.updatedAt); } catch (e) { /* private mode */ }
+      box.classList.add('hidden');
+    };
+    box.classList.remove('hidden');
+  }
+
   api('/api/me').then(function (data) {
     if (data.authenticated) {
       accountFeatures = data.features || accountFeatures;
@@ -2988,6 +3006,7 @@
         banner.appendChild(back);
         document.body.prepend(banner);
       }
+      showAnnouncement(data.announcement);
       enterDashboard();
     } else {
       window.location.href = '/login';

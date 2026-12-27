@@ -125,7 +125,22 @@ at `/admin`, picks or creates their organisation, and can create their
 Auth0 login there too (with a password, or a link for them to choose their
 own, which the app can email to them - see `RESEND_API_KEY` in
 `.env.example`). A new organisation starts empty. Disabling a user in the
-admin panel signs them out at once and keeps their data.
+admin panel signs them out at once and keeps their data. **Sign out
+everywhere** in a user's window ends all their sign-ins but lets them sign
+in again.
+
+The admin panel also has:
+
+- **Problems** (top of Users): YouTube and Facebook outputs whose last try
+  failed. One drops off the list once it works again or is switched off.
+- **Server**: free disk space, the deployed commit (written by `deploy.sh`
+  to `backend/src/version.json`), how long the app has been running, and
+  whether email and Auth0 are set up. The site admins are emailed, at most
+  once a day, while the disk is under 10% free.
+- **Emails**: every email the app has sent and whether Resend accepted it,
+  kept for 12 months in `data/emails.json` (not the email's text).
+- **Announcement**: a message at the top of every user's dashboard, with an
+  optional last day and a choice of whether users can close it.
 
 Installs from before the user list existed had an `ADMIN_EMAIL` setting;
 its accounts were moved into the user list automatically, and it's no
