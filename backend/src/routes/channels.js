@@ -190,10 +190,6 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
   if (typeof req.body.embedEnabled === 'boolean') {
     channel.embedEnabled = req.body.embedEnabled;
   }
-  // The audio player (sound only, on your website): off unless switched on.
-  if (typeof req.body.audioEnabled === 'boolean') {
-    channel.audioEnabled = req.body.audioEnabled;
-  }
   // HTML (the embed code, open to anyone) or Signed Tokens (only viewers
   // with a token from the club site - see signedTokens.js).
   if (req.body.websiteMode === 'html' || req.body.websiteMode === 'tokens') {
@@ -210,15 +206,14 @@ router.patch('/:id/website-settings', requireAuth, (req, res) => {
 });
 
 // Admin: the order outputs are listed in on the channel page. 'website' is
-// the Your website row, 'audio' the audio player's; everything else is an
-// output id. Display only.
+// the Your website row; everything else is an output id. Display only.
 router.patch('/:id/output-order', requireAuth, (req, res) => {
   const db = readDb();
   const channel = ownChannel(db, req);
   if (!channel) return res.status(404).json({ error: 'Not found' });
   const order = req.body && req.body.order;
   if (!Array.isArray(order)) return res.status(400).json({ error: 'order must be a list' });
-  const known = new Set(['website', 'audio'].concat((channel.outputs || []).map((o) => o.id)));
+  const known = new Set(['website'].concat((channel.outputs || []).map((o) => o.id)));
   channel.outputOrder = order.filter((id, i) => typeof id === 'string' && known.has(id) && order.indexOf(id) === i);
   writeDb(db);
   res.json({ outputOrder: channel.outputOrder });
@@ -303,6 +298,17 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
     return res.status(400).json({ error: `Maximum of ${MAX_OUTPUTS} outputs per channel` });
   }
 
+  // The audio player: the stream's sound only, on your website. It follows
+  // Your website's HTML or Signed Tokens choice, so it's allowed with both.
+  if (req.body && req.body.type === 'audio') {
+    if (channel.outputs.some((o) => o.type === 'audio')) {
+      return res.status(400).json({ error: 'This channel already has an audio player' });
+    }
+    channel.outputs.push({ id: crypto.randomUUID(), type: 'audio', enabled: true });
+    writeDb(db);
+    return res.status(201).json(channel);
+  }
+
   if (req.body && req.body.type === 'public-link') {
     if (!users.orgFeatures(db, channel.owner).publicLink) {
       return res.status(403).json({ error: "This account doesn't include the Public Link." });
@@ -354,7 +360,7 @@ router.patch('/:id/outputs/:outputId', requireAuth, (req, res) => {
   const output = (channel.outputs || []).find((o) => o.id === req.params.outputId);
   if (!output) return res.status(404).json({ error: 'Output not found' });
 
-  if (output.type === 'public-link') {
+  if (output.type === 'public-link' || output.type === 'audio') {
     if (typeof req.body.enabled === 'boolean') output.enabled = req.body.enabled;
     writeDb(db);
     return res.json(channel);
@@ -403,7 +409,6 @@ router.patch('/:id/all-outputs', requireAuth, (req, res) => {
   if (!channel) return res.status(404).json({ error: 'Not found' });
   if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
   channel.embedEnabled = req.body.enabled;
-  channel.audioEnabled = req.body.enabled;
   (channel.outputs || []).forEach((o) => { o.enabled = req.body.enabled; });
   const runs = (channel.outputs || []).map((o) => liveOutputs.applySwitch(channel, o)).filter(Boolean);
   writeDb(db);

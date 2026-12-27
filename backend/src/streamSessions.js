@@ -9,6 +9,7 @@
 const { readDb, writeDb } = require('./db');
 const plays = require('./plays');
 const platformStats = require('./platformStats');
+const { audioOn } = require('./embedSecurity');
 
 const SAMPLE_INTERVAL_MS = 60 * 1000;
 const RESUME_WITHIN_MS = 3 * 60 * 1000;
@@ -28,8 +29,9 @@ function currentCounts(channel) {
       outputs[o.id] = platformStats.currentViewers(o.type, o.broadcastId);
     }
   });
-  // The audio player: listeners, while it's switched on.
-  return { website: counts.website, audio: channel.audioEnabled ? counts.audio : null, outputs };
+  // The audio player: listeners, while its output is switched on. Kept apart
+  // from outputs so a stream's samples store it as 'audio'.
+  return { website: counts.website, audio: audioOn(channel) ? counts.audio : null, outputs };
 }
 
 function sourceName(output) {

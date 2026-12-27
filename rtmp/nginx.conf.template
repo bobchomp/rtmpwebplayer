@@ -1,4 +1,8 @@
-worker_processes auto;
+# One worker: nginx-rtmp only hands a stream to readers on the same worker
+# as the encoder, and the relays (YouTube, Facebook, custom RTMP, the audio
+# player) all read it back from here. With several workers a relay could
+# randomly get nothing. One worker is plenty for this.
+worker_processes 1;
 error_log /dev/stderr warn;
 pid /tmp/nginx.pid;
 

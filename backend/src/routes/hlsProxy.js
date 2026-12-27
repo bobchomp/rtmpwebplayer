@@ -1,7 +1,7 @@
 const express = require('express');
 const { Readable } = require('stream');
 const { readDb } = require('../db');
-const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
+const { isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
@@ -53,7 +53,7 @@ async function serveHls(req, res, { audio }) {
   // playlist there's nothing to fetch them with.)
   if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');
   // The audio player switched off: nothing, playlist or pieces.
-  if (audio && !channel.audioEnabled && !isOwner) return res.status(404).send('Not found');
+  if (audio && !audioOn(channel) && !isOwner) return res.status(404).send('Not found');
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
     // playlist, rather than a token (so Cloudflare can cache it).

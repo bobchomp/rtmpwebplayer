@@ -202,8 +202,9 @@ browsers).
 
 ### Audio player
 
-Switch on **Audio player** in a channel's Outputs for a slim bar that plays
-the stream's sound only, for people who want to listen rather than watch.
+Add an **Audio player** to a channel with **+ Add output** for a slim bar
+that plays the stream's sound only, for people who want to listen rather
+than watch. Like other outputs it has its own switch and can be deleted.
 Its code is under **Website HTML**:
 
 ```html
@@ -215,7 +216,7 @@ Its code is under **Website HTML**:
 </iframe>
 ```
 
-While it's on, the RTMP server's `relay-start.sh` runs one more ffmpeg per
+While it's added and switched on, the RTMP server's `relay-start.sh` runs one more ffmpeg per
 live stream that takes only the sound, re-encodes it to 128 kbps AAC and
 writes a separate HLS stream to `/tmp/hls-audio/<stream key>/`, served at
 `/live/<channel-id>/audio/`. That's about 1 MB a minute per listener,

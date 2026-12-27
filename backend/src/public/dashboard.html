@@ -549,7 +549,7 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
           <li>A player link opened on its own in a browser tab is refused. It only works inside the club site's page.</li>
         </ul>
         <h4>Audio player</h4>
-        <p>For members who want to listen rather than watch, there's a slim player that plays the sound only. It uses the same token and the same rules, and only plays while the channel's <b>Audio player</b> is switched on in Outputs:</p>
+        <p>For members who want to listen rather than watch, there's a slim player that plays the sound only. It uses the same token and the same rules, and only plays once you've added an <b>Audio player</b> to the channel (<b>+ Add output</b>) and it's switched on:</p>
         <pre><code id="docs-audio-iframe"></code></pre>
         <p>Listening and watching count as the same member, so opening the audio player stops the video on another device, and the other way round.</p>
       </section>
@@ -783,19 +783,6 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
             <span class="output-delete-spacer" aria-hidden="true"></span>
           </div>
 
-          <div class="output-row" id="audio-output-row" data-sort-id="audio">
-            <button type="button" class="drag-handle" aria-label="Drag to reorder"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></svg></button>
-            <div class="output-info">
-              <span class="output-name">Audio player<span class="viewer-pill hidden" id="detail-audio-listeners"></span></span>
-              <span class="hint" id="detail-audio-hint"></span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="detail-audio-toggle" aria-label="Audio player">
-              <span class="switch-track"></span>
-            </label>
-            <span class="output-delete-spacer" aria-hidden="true"></span>
-          </div>
-
           <div id="detail-outputs-list"></div>
         </div>
 
@@ -982,11 +969,13 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
       <textarea class="embed-code" id="detail-embed-code" readonly rows="4"></textarea>
       <button class="copy-btn" data-target="detail-embed-code">Copy</button>
     </div>
+    <div id="audio-embed-section">
     <h4 class="embed-code-heading">Audio player</h4>
     <p class="hint" id="audio-embed-hint">A slim bar that plays the sound only, for people listening rather than watching. It uses far less data than the video.</p>
     <div class="copy-row">
       <textarea class="embed-code" id="detail-audio-embed-code" readonly rows="3"></textarea>
       <button class="copy-btn" data-target="detail-audio-embed-code">Copy</button>
+    </div>
     </div>
     <div class="modal-actions">
       <button class="secondary" id="website-html-close-btn">Close</button>
@@ -1132,6 +1121,10 @@ $playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
       </button>
       <button type="button" class="add-output-type" id="add-output-type-public-link">
         <span class="add-output-type-text"><b>Public Link</b><span class="when-enabled">A page anyone with the link can watch.</span><span class="when-disabled">This channel already has one.</span></span>
+        <span class="add-output-type-arrow" aria-hidden="true">&rsaquo;</span>
+      </button>
+      <button type="button" class="add-output-type" id="add-output-type-audio">
+        <span class="add-output-type-text"><b>Audio player</b><span class="when-enabled">The sound only, in a slim player for your website.</span><span class="when-disabled">This channel already has one.</span></span>
         <span class="add-output-type-arrow" aria-hidden="true">&rsaquo;</span>
       </button>
       <button type="button" class="add-output-type" id="add-output-type-rtmp">

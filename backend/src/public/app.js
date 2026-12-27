@@ -509,10 +509,6 @@
 
   var detailOutputsList = document.getElementById('detail-outputs-list');
   var websiteOutputRow = document.getElementById('website-output-row');
-  var audioOutputRow = document.getElementById('audio-output-row');
-  var detailAudioToggle = document.getElementById('detail-audio-toggle');
-  var detailAudioHint = document.getElementById('detail-audio-hint');
-  var detailAudioListeners = document.getElementById('detail-audio-listeners');
   var allOutputsRow = document.getElementById('all-outputs-row');
   var allOutputsToggle = document.getElementById('all-outputs-toggle');
   var draggingOutput = null;
@@ -522,6 +518,7 @@
   var addOutputTypeRow = document.getElementById('add-output-type-row');
   var addOutputTypeRtmpBtn = document.getElementById('add-output-type-rtmp');
   var addOutputTypePublicLinkBtn = document.getElementById('add-output-type-public-link');
+  var addOutputTypeAudioBtn = document.getElementById('add-output-type-audio');
   var addOutputTypeYoutubeBtn = document.getElementById('add-output-type-youtube');
   var addOutputTypeFacebookBtn = document.getElementById('add-output-type-facebook');
   var facebookPageModalBackdrop = document.getElementById('facebook-page-modal-backdrop');
@@ -786,7 +783,8 @@
   function applyViewerPills() {
     var counts = lastViewerCounts && lastViewerCounts.channelId === currentChannelId ? lastViewerCounts : null;
     setViewerPill(detailWebsiteViewers, counts && counts.website);
-    setViewerPill(detailAudioListeners, counts ? counts.audio : null, 'listening');
+    var audioPill = detailOutputsList.querySelector('[data-audio-pill]');
+    if (audioPill) setViewerPill(audioPill, counts ? counts.audio : null, 'listening');
     var outputs = (counts && counts.outputs) || {};
     // All sources: everyone on every source that has a count.
     var total = null;
@@ -1739,9 +1737,9 @@
     document.getElementById('detail-audio-embed-code').value =
       '<iframe src="' + embedOrigin() + '/embed/' + channel.id + '/audio" ' +
       'style="width:100%;height:80px;border:0;" allow="autoplay *" loading="lazy"></iframe>';
-    document.getElementById('audio-embed-hint').textContent = channel.audioEnabled
-      ? 'A slim bar that plays the sound only, for people listening rather than watching. It uses far less data than the video.'
-      : 'A slim bar that plays the sound only. Switch on Audio player in Outputs first, or it shows as not live.';
+    // The audio player's code only once it's been added as an output.
+    document.getElementById('audio-embed-section').classList.toggle('hidden',
+      !(channel.outputs || []).some(function (o) { return o.type === 'audio'; }));
 
     updatePreviewState(channel.isLive, channel.id, channel.publishing);
 
@@ -1762,20 +1760,11 @@
         ? 'Only members with a token from your club site can watch. See Signed Tokens at the top.'
         : 'Click Website HTML for the code to paste into your website.';
 
-    // The audio player: the stream's sound only, on your website, following
-    // the same HTML or Signed Tokens choice as the video.
-    detailAudioToggle.checked = !!channel.audioEnabled;
-    detailAudioHint.textContent = !channel.audioEnabled
-      ? 'Off. Switch on for a sound-only player on your website.'
-      : tokensMode
-        ? 'Sound only. On your club site, use /embed/' + channel.id + '/audio?token=TOKEN with the same token as the video.'
-        : 'Sound only. Click Website HTML for its code.';
-
     var outputs = channel.outputs || [];
     if (websiteOutputRow.parentNode) websiteOutputRow.parentNode.removeChild(websiteOutputRow);
-    if (audioOutputRow.parentNode) audioOutputRow.parentNode.removeChild(audioOutputRow);
     detailOutputsList.innerHTML = '';
     addOutputTypePublicLinkBtn.disabled = outputs.some(function (o) { return o.type === 'public-link'; });
+    addOutputTypeAudioBtn.disabled = outputs.some(function (o) { return o.type === 'audio'; });
     // Signed Tokens: no Public Link, so nothing gets round the tokens.
     addOutputTypePublicLinkBtn.classList.toggle('hidden', tokensMode || !accountFeatures.publicLink);
     addOutputTypeYoutubeBtn.classList.toggle('hidden', !config.youtubeEnabled || !accountFeatures.youtube);
@@ -1783,11 +1772,7 @@
     // Saved order first (see /output-order); anything not in it yet, such
     // as a newly added output, goes at the end. Your website starts on top.
     var savedOrder = (channel.outputOrder || []).slice();
-    // An order saved before the audio player existed: it goes under Your website.
-    if (savedOrder.indexOf('audio') === -1 && savedOrder.indexOf('website') !== -1) {
-      savedOrder.splice(savedOrder.indexOf('website') + 1, 0, 'audio');
-    }
-    var items = [{ id: 'website' }, { id: 'audio' }].concat(outputs);
+    var items = [{ id: 'website' }].concat(outputs);
     function rank(item) {
       var i = savedOrder.indexOf(item.id);
       return i === -1 ? savedOrder.length + items.indexOf(item) : i;
@@ -1798,32 +1783,40 @@
         detailOutputsList.appendChild(websiteOutputRow);
         return;
       }
-      if (output.id === 'audio') {
-        detailOutputsList.appendChild(audioOutputRow);
-        return;
-      }
       if (PLATFORM_OUTPUTS[output.type]) {
         detailOutputsList.appendChild(renderPlatformOutput(channel, output));
         return;
       }
       var isPublicLink = output.type === 'public-link';
       if (isPublicLink && tokensMode) return;
+      // The audio player: the stream's sound only, on your website, following
+      // the same HTML or Signed Tokens choice as the video.
+      var isAudio = output.type === 'audio';
       // Never rendered as visible text (screen shares, screenshots) - the
       // token in this URL is a real access-control secret now, same trust
       // level as a stream key, so it only ever leaves via the Copy button.
       var publicLinkUrl = embedOrigin() + '/watch/' + channel.id + '/' + output.token;
       var node = outputRowTemplate.content.firstElementChild.cloneNode(true);
       node.dataset.sortId = output.id;
-      node.querySelector('.output-name').textContent = isPublicLink ? 'Public Link' : output.name;
+      node.querySelector('.output-name').textContent = isPublicLink ? 'Public Link' : isAudio ? 'Audio player' : output.name;
       if (isPublicLink) {
         node.dataset.viewerOutputId = output.id;
         node.querySelector('.output-name').appendChild(viewerPillEl());
       }
-      // The code font is for RTMP addresses; Public Link's line is a sentence.
-      node.querySelector('.output-url').classList.toggle('output-url-text', isPublicLink);
+      if (isAudio) {
+        var audioPill = viewerPillEl();
+        audioPill.setAttribute('data-audio-pill', '');
+        node.querySelector('.output-name').appendChild(audioPill);
+      }
+      // The code font is for RTMP addresses; these lines are sentences.
+      node.querySelector('.output-url').classList.toggle('output-url-text', isPublicLink || isAudio);
       node.querySelector('.output-url').textContent = isPublicLink
         ? 'Anyone with the link can watch. Click Copy link to share it.'
-        : output.rtmpUrl;
+        : isAudio
+          ? (tokensMode
+            ? 'Sound only. On your club site, use /embed/' + channel.id + '/audio?token=TOKEN with the same token as the video.'
+            : 'Sound only. Click Website HTML for its code.')
+          : output.rtmpUrl;
 
       var toggle = node.querySelector('.output-toggle');
       toggle.checked = !!output.enabled;
@@ -1840,7 +1833,7 @@
       });
 
       var editBtn = node.querySelector('.output-edit-btn');
-      if (!isPublicLink) {
+      if (!isPublicLink && !isAudio) {
         editBtn.classList.remove('hidden');
         editBtn.addEventListener('click', function () {
           editingOutputId = output.id;
@@ -1870,6 +1863,8 @@
       node.querySelector('.output-delete-btn').addEventListener('click', function () {
         confirmDialog(isPublicLink
           ? { title: 'Remove the Public Link?', message: 'The current link will stop working.', confirmText: 'Remove', danger: true }
+          : isAudio
+          ? { title: 'Remove the audio player?', message: 'Audio players already on your website will show as not live.', confirmText: 'Remove', danger: true }
           : { title: 'Remove this output?', message: 'The stream will stop being sent to "' + output.name + '".', confirmText: 'Remove', danger: true }
         ).then(function (ok) {
           if (!ok) return;
@@ -2017,19 +2012,6 @@
           .then(function () { refreshTokensButton(); return refreshChannelDetail(); })
           .catch(function (err) { showAlert(err.message); refreshChannelDetail(); });
       });
-    });
-
-    detailAudioToggle.addEventListener('change', function () {
-      var on = detailAudioToggle.checked;
-      api('/api/channels/' + currentChannelId + '/website-settings', {
-        method: 'PATCH',
-        body: JSON.stringify({ audioEnabled: on }),
-      })
-        .then(refreshChannelDetail)
-        .catch(function (err) {
-          showAlert(err.message);
-          detailAudioToggle.checked = !on;
-        });
     });
 
     detailWebsiteToggle.addEventListener('change', function () {
@@ -2200,6 +2182,17 @@
     addOutputTypeYoutubeBtn.addEventListener('click', function () {
       // Off to Google's sign-in; it comes back to this channel page.
       window.location.href = '/api/youtube/connect?channelId=' + encodeURIComponent(currentChannelId);
+    });
+    addOutputTypeAudioBtn.addEventListener('click', function () {
+      api('/api/channels/' + currentChannelId + '/outputs', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'audio' }),
+      })
+        .then(function () {
+          closeAddOutputModal();
+          return refreshChannelDetail();
+        })
+        .catch(function (err) { showAlert(err.message); });
     });
     addOutputTypePublicLinkBtn.addEventListener('click', function () {
       api('/api/channels/' + currentChannelId + '/outputs', {
@@ -2875,7 +2868,8 @@
         '               style="width:100%;aspect-ratio:16/9;border:0;"></iframe>',
         'Page:        must be https, on a domain listed under Manage > Club site.',
         'Audio:       ' + base + '/embed/{CHANNEL_ID}/audio?token={JWT} - sound only, same',
-        '             token and rules. Only plays while the channel\'s Audio player is on.',
+        '             token and rules. Only plays once an Audio player output has been',
+        '             added to the channel (+ Add output) and is switched on.',
         '             <iframe src="{audio URL}" allow="autoplay *"',
         '               style="width:100%;height:80px;border:0;"></iframe>',
         '',

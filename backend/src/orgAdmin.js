@@ -6,6 +6,7 @@ const path = require('path');
 const { readDb, writeDb } = require('./db');
 const users = require('./users');
 const plays = require('./plays');
+const { audioOn } = require('./embedSecurity');
 
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
 
@@ -139,7 +140,7 @@ function liveNow() {
       // Website and Public Link viewers together; audio player listeners
       // apart.
       watching: (() => { const n = plays.countActiveViewers(c.id); return n.website + n['public-link']; })(),
-      listening: c.audioEnabled ? plays.countActiveViewers(c.id).audio : null,
+      listening: audioOn(c) ? plays.countActiveViewers(c.id).audio : null,
       outputsOn: (c.outputs || []).filter((o) => o.enabled !== false).length,
     };
   });
