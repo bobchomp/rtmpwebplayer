@@ -601,8 +601,8 @@ router.get('/:id/status', (req, res) => {
     access: countryBlocked ? 'country' : tokenAccess ? (tokenAccess.ok ? 'ok' : tokenAccess.reason) : undefined,
     countryMessage: countryBlocked ? countryBlock.message(channel) : undefined,
     siteUrl: tokenAccess ? signedTokens.getSettings(channel.owner).siteUrl : undefined,
-    // Already public on the embed/watch pages; lets the Public Link page
-    // show a title edited mid-stream without a reload.
+    // Already public on the embed/watch pages; lets both show a title
+    // edited mid-stream without a reload.
     title: channel.title || '',
     description: channel.description || '',
     lastLiveAt: channel.lastLiveAt,
