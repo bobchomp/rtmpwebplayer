@@ -170,7 +170,8 @@ router.patch('/:id/settings', requireAuth, (req, res) => {
   if (typeof body.watermarkCode === 'boolean') channel.watermarkCode = body.watermarkCode;
   // The title and live thumbnail prompts: on unless switched off, so only
   // false is stored.
-  ['promptTitles', 'promptThumbnail'].forEach((key) => {
+  // Quotes round the title likewise.
+  ['promptTitles', 'promptThumbnail', 'quoteTitles'].forEach((key) => {
     if (body[key] === true) delete channel[key];
     else if (body[key] === false) channel[key] = false;
   });
@@ -231,7 +232,8 @@ router.patch('/:id/metadata', requireAuth, async (req, res) => {
     if (req.body.title.length > 100) {
       return res.status(400).json({ error: 'Title too long' });
     }
-    channel.title = normalizeTitleQuotes(req.body.title);
+    // Settings can turn the quotes off, for titles that aren't sermon titles.
+    channel.title = channel.quoteTitles === false ? req.body.title.trim() : normalizeTitleQuotes(req.body.title);
   }
   if (typeof req.body.description === 'string') {
     if (req.body.description.length > 300) {

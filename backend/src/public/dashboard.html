@@ -121,7 +121,7 @@
           <span class="step-num">7</span>
           <div class="step-content">
             <h3>Check who's watching</h3>
-            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, rough location and IP address (shortened after 30 days and deleted after 13 months). It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
+            <p>The Stats page lists who watched each channel on your website: one row per viewer, with their device type, rough location and IP address (shortened after 30 days and deleted after 13 months; Signed Tokens viewers have no IP address kept, as their viewer ID says who they are). It also shows views on YouTube and Facebook. Filter by channel or date, and export to CSV, Excel or PDF.</p>
           </div>
         </li>
         <li class="step step-left">
@@ -702,7 +702,7 @@ function playerUrl($memberId, $matchId, $matchTitle, $kickoffUnix, $media = 'vid
 
       <section class="panel">
         <h3>Stats</h3>
-        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns, grouped by <code>match_id</code> when the token has one. The CSV, Excel and PDF exports include the same columns. Only viewers with a valid token and the current device are counted.</p>
+        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns, grouped by <code>match_id</code> when the token has one. The CSV, Excel and PDF exports include the same columns. No IP address is kept for them: the column says <b>Not kept</b>, and the rough location is still shown. Only viewers with a valid token and the current device are counted.</p>
       </section>
 
       <section class="panel">
@@ -867,7 +867,7 @@ function viewingRecords($memberId, $matchId = null) {
 
         <h4>Privacy</h4>
         <ul>
-          <li>Members are identified by <code>sub</code> only. Viewing records hold no names, email addresses, IP addresses or locations.</li>
+          <li>Members are identified by <code>sub</code> only. Viewing records hold no names, email addresses, IP addresses or locations, and Stats keeps no IP address for them.</li>
           <li>They're deleted automatically after the time set under <b>Viewing records → Keep viewing records for</b> (24 months unless changed).</li>
           <li><b>Delete this viewer's records</b> on that page removes everything held for one viewer ID: viewing records and Stats rows, on every channel.</li>
           <li>The club must describe these records in its privacy policy, including how long they're kept, before using them with real fans.</li>
@@ -1323,6 +1323,20 @@ function viewingRecords($memberId, $matchId = null) {
     </section>
 
     <section class="settings-section">
+      <h4>Titles</h4>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Put titles in quotes</span>
+          <span class="hint">Shows each title in single quotes, as sermon titles usually are. "Church Night", and anything typed between ** and **, are left as typed. Turn it off for titles such as match names.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-quote-titles" aria-label="Put titles in quotes">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="settings-section">
       <h4>Blocked countries</h4>
       <p class="hint">Viewers in these countries can't watch this channel, on your website or the Public Link. Choosing United Kingdom also blocks the Isle of Man, Jersey and Guernsey. Location comes from the viewer's internet address, so a VPN can get round it.</p>
       <div class="country-chips" id="settings-country-chips"></div>
@@ -1381,10 +1395,10 @@ function viewingRecords($memberId, $matchId = null) {
     <h3 id="metadata-modal-heading">Title &amp; description</h3>
     <p class="hint" id="metadata-modal-hint">Shown under the player on your website and Public Link, used in link previews, and sent to YouTube and Facebook.</p>
     <label>Title
-      <input type="text" id="metadata-title-input" maxlength="100" placeholder="'Jesus' Unique Commitment'">
+      <input type="text" id="metadata-title-input" maxlength="100" placeholder="What's on">
     </label>
     <label>Description
-      <textarea class="prose-textarea" id="metadata-description-input" maxlength="300" rows="3" placeholder="Rev Alasdair Macleod"></textarea>
+      <textarea class="prose-textarea" id="metadata-description-input" maxlength="300" rows="3" placeholder="Who's taking part, or a line about it"></textarea>
     </label>
     <div class="modal-actions">
       <button class="secondary" id="metadata-cancel-btn">Cancel</button>

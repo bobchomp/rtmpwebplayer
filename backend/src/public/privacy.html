@@ -68,7 +68,7 @@
 <h2>Members-only streams (Signed Tokens)</h2>
 <p>Some streams, such as a club's matches, can only be watched by people the organisation's own website lets in, such as its members. For these streams the organisation also decides who can watch. As well as the information above, we receive and use, on its behalf:</p>
 <ul>
-  <li>Your member number (or the ID the organisation uses for you) and the name of the match or event, so the organisation can see who watched what.</li>
+  <li>Your member number (or the ID the organisation uses for you) and the name of the match or event, so the organisation can see who watched what. Because your member number already says who you are, your IP address isn't kept in the viewing statistics for these streams: it's used only to work out your general location, which is kept.</li>
   <li>Which device you're watching on, so a membership can only be used on one device at a time. This is kept in our server's memory only and isn't saved.</li>
   <li>A viewing record each time your player opens, if the organisation uses them (for example to decide refund requests): when it opened, how long it played, how long it took to start, any freezes and errors, why it stopped, and the kind of device and browser (such as "iPhone, Safari"). It identifies you only by your member number: no name, email address, IP address or location. The organisation's own website can read these records.</li>
   <li>Your country, worked out from your IP address when you connect, where the organisation restricts a stream to certain countries. It's checked and not saved.</li>
@@ -128,7 +128,7 @@
 
 <h2>Data retention</h2>
 <ul>
-  <li>A viewer's IP address is shortened after 30 days (for example, 81.2.69.142 becomes 81.2.69.0, which no longer points to a single connection), and deleted altogether after 13 months.</li>
+  <li>A viewer's IP address (not kept at all for members-only streams) is shortened after 30 days (for example, 81.2.69.142 becomes 81.2.69.0, which no longer points to a single connection), and deleted altogether after 13 months.</li>
   <li>Other viewer details (approximate location, device type and watch times, and for members-only streams your member number and the match) are kept for the organisation's own reporting until an administrator deletes them.</li>
   <li>Viewing records for members-only streams are deleted automatically after the period the organisation chooses (24 months unless it sets a shorter or longer one, up to 36 months), or sooner if it deletes them.</li>
   <li>An administrator's sign-in lasts up to 21 days. A connected YouTube or Facebook credential is kept until the administrator disconnects it (see <a href="/data-deletion.html">Deleting your data</a>).</li>
