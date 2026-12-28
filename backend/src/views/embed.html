@@ -528,11 +528,9 @@
       hls = null;
     }
 
-    if (Date.now() < resumeUntil) {
-      video.poster = lastCoverUrl || DEFAULT_POSTER;
-      offlineLabel.textContent = 'The stream has stopped. It carries on here when it\'s back.';
-      offlineLabel.style.display = 'block';
-    } else if (lastCoverUrl) {
+    // After a drop the player still carries on by itself when the stream is
+    // back (see resumeUntil), but looks just like it does when offline.
+    if (lastCoverUrl) {
       video.poster = lastCoverUrl;
       offlineLabel.style.display = 'none';
     } else {

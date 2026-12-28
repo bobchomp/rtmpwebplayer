@@ -135,9 +135,8 @@
   function showText() {
     if (!live) {
       titleEl.textContent = channelName;
-      subEl.textContent = Date.now() < resumeUntil
-        ? 'The stream has stopped. It carries on here when it\'s back.'
-        : 'Not live right now';
+      // It still carries on by itself after a drop (see resumeUntil).
+      subEl.textContent = 'Not live right now';
     } else {
       titleEl.textContent = pageTitle || channelName;
       subEl.textContent = pageDescription || (pageTitle ? channelName : 'Live now');
