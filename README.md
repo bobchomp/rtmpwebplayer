@@ -601,8 +601,10 @@ How it works:
   the player link: `https://<this site>/embed/<channel id>?token=<token>`.
 - The token holds `sub` (the club's member ID), `ch` (the channel ID) and
   `exp` (Unix seconds), and optionally `iat` (Unix seconds; `exp` may be at
-  most 12 hours after it, or after now without it) and `match` (a name for
-  the Stats page). The club site never calls this app.
+  most 12 hours after it, or after now without it), `match` (a name for
+  the Stats page) and `match_id` (the club site's fixed ID for the match,
+  which Stats and viewing records group by). The club site only calls this
+  app to read viewing records.
 - The player only opens with a valid token, inside the club site's domains.
   Its status checks and playlist need the token too; video pieces carry a
   per-broadcast code instead, so Cloudflare can still cache them.
@@ -620,8 +622,39 @@ a code sample for the club's developer. The secret can't be replaced or
 deleted while one of these channels is live or starting.
 
 On the **Stats** page these viewers show one row per member per match, with
-**Viewer ID** and **Match** columns (in the exports too). Without a `match`
-in the token, rows are grouped by broadcast instead.
+**Viewer ID** and **Match** columns (in the exports too). Rows are grouped by
+`match_id`, else by `match`, else by broadcast.
+
+### Viewing records (refund decisions)
+
+Each time a member's player opens with a valid token, it records one
+**session** (`viewing.js`): when it opened and first and last played, real
+time playing (the picture or sound moving forward; pauses, freezes and the
+thumbnail don't count), how long it took to start, freezes after it started,
+errors, the device (`iPhone, Safari`) and why it ended (`closed`,
+`other_device`, `expired`, `stream_ended`, `error`, `lost_contact`).
+
+- The player (`public/viewing-tracker.js`) posts running totals to
+  `/api/viewing/checkin` every 15 seconds, when hidden, and with
+  `sendBeacon` as the page closes. Totals never go down or grow faster than
+  real time. Its session ID, not the token, identifies it, so the final
+  totals still arrive after the token runs out.
+- As a cross-check the browser can't change, the server also counts how long
+  it saw each session fetch the playlist (`server_seen_seconds`).
+- Each broadcast's start and finish are kept too, so a match shows the gaps
+  when the incoming stream dropped.
+- Stored in `data/viewing/` (one file per month), written every 5 seconds
+  and when the app stops, so a restart keeps them.
+- The club site's server reads one member's records with
+  `GET /api/viewing/<channel id>?viewer=<sub>` and a short-lived **stats
+  token** (`{"scope":"stats:read","iat","exp"}`, at most 5 minutes, signed
+  with the same secret). Player tokens are refused there, and stats tokens by
+  the player. 60 requests a minute per account.
+- **Signed Tokens → Viewing records** looks up a viewer, deletes everything
+  held for one viewer ID (viewing records and Stats rows), and sets how long
+  records are kept (24 months unless changed; older ones are deleted
+  automatically). Members are identified by `sub` only: no names, emails,
+  IP addresses or locations.
 
 ## Dev/staging deployment
 

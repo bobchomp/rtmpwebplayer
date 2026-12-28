@@ -7,6 +7,7 @@ const { readDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const { currentAccount } = require('../accounts');
 const plays = require('../plays');
+const viewing = require('../viewing');
 const { audioOn } = require('../embedSecurity');
 
 const router = express.Router();
@@ -95,6 +96,30 @@ router.get('/viewers', (req, res) => {
       });
     });
   res.json({ viewers: Array.from(byViewer.values()) });
+});
+
+// Viewing records: one viewer's sessions on a channel, as the club site's
+// server sees them (GET /api/viewing/:channelId).
+router.get('/viewing', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const account = currentAccount(req);
+  const channel = readDb().channels[req.query.channelId];
+  if (!channel || channel.owner !== account) return res.status(404).json({ error: 'Channel not found' });
+  const viewer = typeof req.query.viewer === 'string' ? req.query.viewer.trim() : '';
+  if (!viewer || viewer.length > 100) return res.status(400).json({ error: 'Enter a viewer ID.' });
+  res.json(viewing.report({ account, channelId: channel.id, viewerId: viewer }));
+});
+
+// Everything held for one viewer ID, on every channel: viewing records and
+// Stats rows.
+router.delete('/viewing', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const account = currentAccount(req);
+  const viewer = typeof (req.body && req.body.viewer) === 'string' ? req.body.viewer.trim() : '';
+  if (!viewer || viewer.length > 100) return res.status(400).json({ error: 'Enter a viewer ID.' });
+  const sessions = viewing.deleteViewer(account, viewer);
+  const statsRows = plays.deleteViewer(account, viewer);
+  res.json({ sessions, statsRows });
 });
 
 module.exports = router;

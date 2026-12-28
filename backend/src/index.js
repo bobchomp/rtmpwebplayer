@@ -143,6 +143,7 @@ app.use('/api/rtmp', rtmpHooks);
 app.use('/api/youtube', youtubeAuth);
 app.use('/api/facebook', facebookAuth);
 app.use('/api/stats', statsRoutes);
+app.use('/api/viewing', require('./routes/viewing'));
 app.use('/live', hlsProxy);
 app.use('/embed', embed);
 app.use('/watch', watch);
@@ -203,5 +204,14 @@ geoip.ensureDatabase();
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => console.log(`Backend listening on :${PORT}`));
+
+// Stopping (a deploy, or docker stop): save what's held in memory first.
+['SIGTERM', 'SIGINT'].forEach((signal) => {
+  process.once(signal, () => {
+    try { require('./viewing').flush(); } catch (err) { console.error('Saving viewing records:', err.message); }
+    try { require('./plays').flushNow(); } catch (err) { console.error('Saving plays:', err.message); }
+    process.exit(0);
+  });
+});
 // Emails the site admins if the disk gets nearly full (health.js).
 require('./health').startDiskCheck();

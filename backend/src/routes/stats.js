@@ -46,12 +46,7 @@ function exportColumnsFor(rows) {
 
 // Signed Tokens: the match a play belongs to - the token's match name, or
 // the broadcast it's part of when the club site didn't give one.
-function viewerFromToken(claims, channel) {
-  if (claims.match) return { viewerId: claims.sub, matchKey: `match:${claims.match}`, matchTitle: claims.match };
-  const started = channel.lastLiveAt ? new Date(channel.lastLiveAt) : new Date();
-  const when = started.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
-  return { viewerId: claims.sub, matchKey: `stream:${channel.lastLiveAt || ''}`, matchTitle: `Stream on ${when}` };
-}
+const viewerFromToken = (claims, channel) => signedTokens.viewerFromToken(claims, channel);
 
 const PLATFORM_LABELS = { website: 'Website', audio: 'Audio', youtube: 'YouTube', facebook: 'Facebook' };
 // Counted one row per listener or viewer, with an IP address.

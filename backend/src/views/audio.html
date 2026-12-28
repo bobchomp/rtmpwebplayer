@@ -79,6 +79,7 @@
 </div>
 <audio id="audio" preload="none"></audio>
 <script src="/vendor/hls.min.js"></script>
+<script src="/viewing-tracker.js"></script>
 <script>
 (function () {
   var channelId = "__CHANNEL_ID__";
@@ -101,6 +102,11 @@
   var messageText = document.getElementById('message-text');
   var listenHere = document.getElementById('listen-here');
   var siteLink = document.getElementById('site-link');
+  // Signed Tokens: viewing records (see /viewing-tracker.js).
+  var noop = function () {};
+  var tracker = access && window.ViewingTracker
+    ? ViewingTracker({ media: audio, sid: function () { return access.sid; } })
+    : { want: noop, error: noop, end: noop, reset: noop };
 
   var RETRY_DELAY_MS = 2000;
   var HEARTBEAT_INTERVAL_MS = 45000;
@@ -181,6 +187,9 @@
         if (!data || !data.fatal) return;
         // Signed Tokens: refused - find out why straight away.
         if (access && data.response && data.response.code === 403) poll();
+        tracker.error(data.response && data.response.code === 403 ? 'refused'
+          : data.type === Hls.ErrorTypes.NETWORK_ERROR ? 'network'
+            : data.type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : 'other');
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && parsed) { hls.startLoad(); return; }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
         // The first pieces can take a few seconds to exist after the stream
@@ -204,12 +213,14 @@
   function play() {
     if (!live || blocked) return;
     wantPlaying = true;
+    tracker.want(true);
     setButton('loading');
     load();
     if (!hls) audio.play().catch(function () {});
   }
   function pause() {
     wantPlaying = false;
+    tracker.want(false);
     stopLoading();
     stopHeartbeat();
     setButton('idle');
@@ -228,6 +239,7 @@
   // Native HLS (Safari) has no hls.js to retry through.
   audio.addEventListener('error', function () {
     if (hls || !live || !wantPlaying) return;
+    tracker.error('media');
     setButton('loading');
     retryTimer = setTimeout(load, RETRY_DELAY_MS);
   });
@@ -295,6 +307,7 @@
   }
 
   function goOffline() {
+    tracker.want(false, { discardStall: true });
     live = false;
     stopLoading();
     stopHeartbeat();
@@ -309,6 +322,9 @@
 
   // ---- Signed Tokens: one device at a time; blocked countries ----
   function showStopped(reason, url, countryMessage) {
+    if (reason === 'country') tracker.error('blocked_country', true);
+    else if (reason !== 'other-device' && reason !== 'expired') tracker.error('refused', true);
+    tracker.end(reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'error');
     blocked = true;
     wantPlaying = false;
     stopLoading();
@@ -337,6 +353,7 @@
         listenHere.disabled = false;
         if (!data || !data.sid) { showStopped('expired', siteLink.getAttribute('href')); return; }
         access.sid = data.sid;
+        tracker.reset();
         blocked = false;
         bar.classList.remove('stopped');
         lastSeenLiveAt = null;

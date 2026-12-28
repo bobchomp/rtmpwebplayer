@@ -10,6 +10,7 @@
   var tokensMenu = document.getElementById('tokens-menu');
   var tokensDocsView = document.getElementById('tokens-docs-view');
   var tokensFindView = document.getElementById('tokens-find-view');
+  var tokensViewingView = document.getElementById('tokens-viewing-view');
   var howItWorksView = document.getElementById('how-it-works-view');
   var howToUseView = document.getElementById('how-to-use-view');
   var streamTestView = document.getElementById('stream-test-view');
@@ -152,6 +153,7 @@
     if (hash === '#/signed-tokens') return { view: 'tokens' };
     if (hash === '#/signed-tokens/docs') return { view: 'tokens-docs' };
     if (hash === '#/signed-tokens/find') return { view: 'tokens-find' };
+    if (hash === '#/signed-tokens/viewing') return { view: 'tokens-viewing' };
     if (hash === '#/how-it-works') return { view: 'how-it-works' };
     if (hash === '#/how-to-use') return { view: 'how-to-use' };
     if (hash === '#/stream-test') return { view: 'stream-test' };
@@ -171,6 +173,7 @@
     tokensView.classList.add('hidden');
     tokensDocsView.classList.add('hidden');
     tokensFindView.classList.add('hidden');
+    tokensViewingView.classList.add('hidden');
     howItWorksView.classList.add('hidden');
     howToUseView.classList.add('hidden');
     streamTestView.classList.add('hidden');
@@ -197,6 +200,10 @@
       document.title = 'Find the viewer · RTMP Web Player';
       tokensFindView.classList.remove('hidden');
       loadFindViewer();
+    } else if (r.view === 'tokens-viewing') {
+      document.title = 'Viewing records · RTMP Web Player';
+      tokensViewingView.classList.remove('hidden');
+      loadViewingRecords();
     } else if (r.view === 'how-it-works') {
       document.title = 'How it works · RTMP Web Player';
       howItWorksView.classList.remove('hidden');
@@ -2485,6 +2492,181 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
+  // ===================== Signed Tokens: viewing records =====================
+
+  var viewingChannel = document.getElementById('viewing-channel');
+  var viewingViewer = document.getElementById('viewing-viewer');
+  var viewingBtn = document.getElementById('viewing-btn');
+  var viewingStatus = document.getElementById('viewing-status');
+  var viewingResult = document.getElementById('viewing-result');
+  var viewingResultTitle = document.getElementById('viewing-result-title');
+  var viewingResultText = document.getElementById('viewing-result-text');
+  var viewingMatches = document.getElementById('viewing-matches');
+  var viewingDeleteBtn = document.getElementById('viewing-delete-btn');
+  var viewingDeleteStatus = document.getElementById('viewing-delete-status');
+  var viewingKeep = document.getElementById('viewing-keep');
+  var viewingKeepBtn = document.getElementById('viewing-keep-btn');
+  var viewingKeepStatus = document.getElementById('viewing-keep-status');
+  var viewingShown = null;
+
+  var END_REASONS = {
+    closed: 'Closed the page',
+    other_device: 'Opened on another device',
+    expired: 'Token ran out',
+    stream_ended: 'Broadcast finished',
+    error: 'Playback failed',
+    lost_contact: 'Lost contact',
+  };
+
+  function loadViewingRecords() {
+    viewingKeepStatus.textContent = '';
+    return api('/api/account/signed-tokens').then(function (data) {
+      var previous = viewingChannel.value;
+      viewingChannel.innerHTML = '';
+      data.channels.forEach(function (c) {
+        var o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.name;
+        viewingChannel.appendChild(o);
+      });
+      if (previous) viewingChannel.value = previous;
+      viewingBtn.disabled = !data.channels.length;
+      viewingStatus.textContent = data.channels.length ? '' : 'No Signed Tokens channels yet.';
+      viewingKeep.value = String(data.settings.viewingKeepMonths || 24);
+    }).catch(function (err) { viewingStatus.textContent = err.message; });
+  }
+
+  function viewingTime(iso, withDate) {
+    if (!iso) return '–';
+    var opts = { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/London' };
+    if (withDate) { opts.day = 'numeric'; opts.month = 'short'; opts.year = 'numeric'; }
+    return new Date(iso).toLocaleString('en-GB', opts);
+  }
+
+  function viewingDuration(seconds) {
+    if (seconds == null) return '–';
+    var h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+    if (h) return h + 'h ' + m + 'm';
+    if (m) return m + 'm ' + s + 's';
+    return s + 's';
+  }
+
+  function cell(row, text, title) {
+    var td = document.createElement('td');
+    td.textContent = text;
+    if (title) td.title = title;
+    row.appendChild(td);
+  }
+
+  function renderViewing(data) {
+    viewingMatches.innerHTML = '';
+    viewingResult.classList.remove('hidden');
+    viewingDeleteStatus.textContent = '';
+    viewingResultTitle.textContent = 'Viewer ' + data.viewer;
+    var sessions = data.matches.reduce(function (n, m) { return n + m.sessions.length; }, 0);
+    viewingResultText.textContent = (data.matches.length
+      ? data.matches.length + (data.matches.length === 1 ? ' match, ' : ' matches, ') + sessions + (sessions === 1 ? ' session.' : ' sessions.')
+      : 'No records on this channel.') + ' Recorded since ' + viewingTime(data.recorded_from, true).replace(/,? \d\d:\d\d:\d\d$/, '') + '.';
+    data.matches.forEach(function (m) {
+      var wrap = document.createElement('div');
+      wrap.className = 'viewing-match';
+      var h = document.createElement('h4');
+      h.textContent = m.match || 'Match';
+      if (m.match_id) {
+        var id = document.createElement('span');
+        id.className = 'hint viewing-match-id';
+        id.textContent = 'match_id ' + m.match_id;
+        h.appendChild(id);
+      }
+      wrap.appendChild(h);
+      var b = document.createElement('p');
+      b.className = 'hint';
+      if (m.broadcast) {
+        b.textContent = 'Broadcast: live ' + viewingTime(m.broadcast.started_at, true) + ', '
+          + (m.broadcast.ended_at ? 'finished ' + viewingTime(m.broadcast.ended_at) : 'still live')
+          + (m.broadcast.gaps.length
+            ? '. Stream dropped: ' + m.broadcast.gaps.map(function (g) { return viewingTime(g.from) + ' to ' + viewingTime(g.to); }).join(', ')
+            : '. No drops.');
+      } else {
+        b.textContent = 'Broadcast: not recorded while this was open.';
+      }
+      wrap.appendChild(b);
+      var scroll = document.createElement('div');
+      scroll.className = 'stats-table-scroll';
+      var table = document.createElement('table');
+      table.className = 'stats-table';
+      table.innerHTML = '<thead><tr><th>Opened</th><th>Player</th><th>Device</th><th>Played</th><th>Started in</th><th>Freezes</th><th>Errors</th><th>Ended</th><th title="How long the server saw this player fetching the stream">Server saw</th></tr></thead>';
+      var tbody = document.createElement('tbody');
+      m.sessions.forEach(function (s) {
+        var tr = document.createElement('tr');
+        cell(tr, viewingTime(s.opened_at), s.opened_at);
+        cell(tr, s.media === 'audio' ? 'Audio' : 'Video');
+        cell(tr, s.device || '–');
+        cell(tr, s.played_seconds == null ? 'Not reported'
+          : s.first_played_at ? viewingDuration(s.played_seconds) : 'Never played',
+          s.first_played_at ? 'First ' + viewingTime(s.first_played_at) + ', last ' + viewingTime(s.last_played_at) : '');
+        cell(tr, s.startup_seconds == null ? '–' : s.startup_seconds + 's');
+        cell(tr, s.stall_count == null ? '–' : s.stall_count ? s.stall_count + ', ' + viewingDuration(s.stall_seconds) : 'None');
+        cell(tr, s.errors == null ? '–' : s.errors.length ? s.errors.length + ' (' + s.errors.map(function (e) { return e.code; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).join(', ') + ')' : 'None',
+          s.errors && s.errors.length ? s.errors.map(function (e) { return viewingTime(e.at) + ' ' + e.code; }).join('\n') : '');
+        cell(tr, s.end_reason ? END_REASONS[s.end_reason] || s.end_reason : 'Still open');
+        cell(tr, s.server_seen_seconds == null ? '–' : viewingDuration(s.server_seen_seconds));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      scroll.appendChild(table);
+      wrap.appendChild(scroll);
+      viewingMatches.appendChild(wrap);
+    });
+  }
+
+  function lookUpViewer() {
+    var viewer = viewingViewer.value.trim();
+    if (!viewer) { viewingStatus.textContent = 'Enter a viewer ID.'; return; }
+    viewingStatus.textContent = 'Looking up…';
+    viewingBtn.disabled = true;
+    api('/api/account/signed-tokens/viewing?channelId=' + encodeURIComponent(viewingChannel.value) + '&viewer=' + encodeURIComponent(viewer))
+      .then(function (data) {
+        viewingShown = viewer;
+        viewingStatus.textContent = '';
+        renderViewing(data);
+      })
+      .catch(function (err) { viewingStatus.textContent = err.message; })
+      .then(function () { viewingBtn.disabled = false; });
+  }
+
+  viewingBtn.addEventListener('click', lookUpViewer);
+  viewingViewer.addEventListener('keydown', function (e) { if (e.key === 'Enter') lookUpViewer(); });
+
+  viewingDeleteBtn.addEventListener('click', function () {
+    var viewer = viewingShown;
+    if (!viewer) return;
+    confirmDialog({
+      title: 'Delete everything held for viewer ' + viewer + '?',
+      message: 'This deletes their viewing records and their Stats rows, on every channel. It can\'t be undone. Their token still works: to stop them watching, do that on the club site.',
+      confirmText: 'Delete',
+      danger: true,
+    }).then(function (ok) {
+      if (!ok) return;
+      api('/api/account/signed-tokens/viewing', { method: 'DELETE', body: JSON.stringify({ viewer: viewer }) })
+        .then(function (r) {
+          renderViewing({ viewer: viewer, recorded_from: null, matches: [] });
+          viewingResultText.textContent = 'Deleted ' + r.sessions + (r.sessions === 1 ? ' viewing record' : ' viewing records') + ' and ' + r.statsRows + (r.statsRows === 1 ? ' Stats row.' : ' Stats rows.');
+        })
+        .catch(function (err) { viewingDeleteStatus.textContent = err.message; });
+    });
+  });
+
+  viewingKeepBtn.addEventListener('click', function () {
+    viewingKeepStatus.textContent = 'Saving…';
+    api('/api/account/signed-tokens/settings', { method: 'PATCH', body: JSON.stringify({ viewingKeepMonths: Number(viewingKeep.value) }) })
+      .then(function (r) {
+        viewingKeep.value = String(r.settings.viewingKeepMonths);
+        viewingKeepStatus.textContent = 'Saved.';
+      })
+      .catch(function (err) { viewingKeepStatus.textContent = err.message; });
+  });
+
   function loadFindViewer() {
     if (!findTo.value) {
       var today = new Date();
@@ -2904,7 +3086,8 @@
         'SIGNED TOKENS - INTEGRATION SPEC',
         '',
         'Goal: show a members-only live stream on the club site.',
-        'No API calls. The club site server signs a JWT; the player verifies it.',
+        'The club site server signs a JWT; the player verifies it.',
+        'One read-only API: viewing records (below).',
         '',
         'Player URL:  ' + base + '/embed/{CHANNEL_ID}?token={JWT}',
         'Channel ID:  ' + first,
@@ -2926,8 +3109,11 @@
         '  exp    number, required. Unix seconds.',
         '  iat    number, optional. Unix seconds.',
         '  match  string, optional, <=200 chars. Match name for stats.',
+        '  match_id string, optional, 1-100 chars. The club site\'s own fixed ID for',
+        '         the match; records group by it. Send it in every token.',
         '  media  "video" or "audio", optional. Which player the token opens.',
         '         Left out = video only. A member allowed both gets two tokens.',
+        '  scope  never in a player token (a token with scope is a stats token).',
         'Rules:',
         '  exp - (iat or now) <= 43200 (12 h). iat <= now + 60. exp > now - 60.',
         '  Recommended: exp = min(kickoff + 4h, now + 12h).',
@@ -2942,6 +3128,24 @@
         '  Player URL opened directly in a tab (not in an iframe) -> refused.',
         '  Before the stream starts the player shows the offline thumbnail and',
         '    goes live by itself.',
+        '',
+        'Viewing records (for refunds): one session per player opening.',
+        '  GET ' + base + '/api/viewing/{CHANNEL_ID}?viewer={sub}[&match_id={id}]',
+        '  Authorization: Bearer {STATS_TOKEN}  (server-side only; no CORS)',
+        '  STATS_TOKEN: HS256 JWT, same secret, {"scope":"stats:read","iat":now,"exp":now+60}',
+        '    scope exactly stats:read; iat and exp required; exp - iat <= 300.',
+        '  200 { viewer, recorded_from, matches: [{ match_id, match,',
+        '        broadcast: { started_at, ended_at, gaps: [{ from, to }] } | null,',
+        '        sessions: [{ id, media, opened_at, first_played_at, last_played_at,',
+        '          played_seconds, startup_seconds, stall_count, stall_seconds,',
+        '          errors: [{ at, code }], end_reason, device,',
+        '          server_seen_seconds, server_last_seen_at }] }] }',
+        '  Newest match first. null = not recorded (never 0). Times UTC ISO 8601.',
+        '  end_reason: closed | other_device | expired | stream_ended | error |',
+        '    lost_contact | null (still open).',
+        '  400 bad viewer/match_id, 401 bad stats token, 404 not your channel,',
+        '  429 over 60/min per account. On any failure show "viewing records',
+        '    aren\'t available" - never treat a failure as "didn\'t watch".',
         '',
         'A new secret: the old one still works for 24 h (or until stopped early).',
         'Deleting the secret stops every existing token working.'

@@ -42,6 +42,7 @@
         <div class="help-menu-panel hidden" id="tokens-menu-panel" role="menu">
           <a href="#/signed-tokens" role="menuitem">Manage</a>
           <a href="#/signed-tokens/find" role="menuitem">Find the viewer</a>
+          <a href="#/signed-tokens/viewing" role="menuitem">Viewing records</a>
           <a href="#/signed-tokens/docs" role="menuitem">Documentation</a>
         </div>
       </div>
@@ -382,6 +383,59 @@
     </section>
   </div>
 
+  <div id="tokens-viewing-view" class="hidden">
+    <p class="info-banner">What a member managed to watch or listen to, and what went wrong, for deciding refund requests. Each time a member's player opens, it records one session: how long it played, how long it took to start, freezes and errors, and why it stopped. The club site's server can read the same records (see <a href="#/signed-tokens/docs">Documentation</a>).</p>
+
+    <section class="panel tokens-panel">
+      <h3>Look up a viewer</h3>
+      <div class="tokens-settings">
+        <div class="find-row">
+          <label>Channel
+            <select id="viewing-channel"></select>
+          </label>
+          <label>Viewer ID
+            <input type="text" id="viewing-viewer" maxlength="100" placeholder="The sub in their token" autocomplete="off" spellcheck="false">
+          </label>
+        </div>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="viewing-status"></span>
+          <button type="button" id="viewing-btn">Look up</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel tokens-panel hidden" id="viewing-result">
+      <h3 id="viewing-result-title"></h3>
+      <p class="hint" id="viewing-result-text"></p>
+      <div id="viewing-matches"></div>
+      <div class="tokens-settings-actions viewing-delete-row">
+        <span class="hint" id="viewing-delete-status"></span>
+        <button type="button" class="secondary danger" id="viewing-delete-btn">Delete this viewer's records</button>
+      </div>
+    </section>
+
+    <section class="panel tokens-panel">
+      <h3>Keep viewing records for</h3>
+      <p class="hint">Older records are deleted automatically, along with their broadcast times. The club's privacy policy needs to say how long they're kept before this is used with real fans.</p>
+      <div class="tokens-settings">
+        <div class="find-row">
+          <label>
+            <select id="viewing-keep">
+              <option value="6">6 months</option>
+              <option value="12">12 months</option>
+              <option value="24">24 months</option>
+              <option value="36">36 months</option>
+            </select>
+          </label>
+        </div>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="viewing-keep-status"></span>
+          <button type="button" id="viewing-keep-btn">Save</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
   <div id="tokens-docs-view" class="hidden">
     <div class="tokens-docs docs-page">
       <section class="panel docs-download" data-docs-skip>
@@ -462,14 +516,16 @@
             <tr><td><code>exp</code></td><td>number</td><td>Yes</td><td>When the token stops working, in Unix seconds (seconds since 1 January 1970, UTC).</td></tr>
             <tr><td><code>iat</code></td><td>number</td><td>No</td><td>When the token was made, in Unix seconds. Most libraries add it for you.</td></tr>
             <tr><td><code>match</code></td><td>string</td><td>No</td><td>The match's name, up to 200 characters, shown as <b>Match</b> in Stats. Without it, Stats groups a member's viewing by broadcast instead.</td></tr>
+            <tr><td><code>match_id</code></td><td>string</td><td>No</td><td>The club site's own ID for the match, 1 to 100 characters. It never changes, even if the match is renamed or moved. When it's there, Stats and viewing records group by it, so two matches with the same name stay separate; <code>match</code> is still the name shown. Send it in every token.</td></tr>
             <tr><td><code>media</code></td><td>string</td><td>No</td><td>Which player the token opens: <code>"video"</code> or <code>"audio"</code>. Left out, it opens the video only. See <b>Audio player</b> below.</td></tr>
           </tbody>
         </table>
-        <p>Other fields are ignored. An example of what a token holds (decoded):</p>
+        <p>Other fields are ignored, except <code>scope</code>: a token with a <code>scope</code> is a stats token (see <b>Viewing records</b>) and never opens the player. An example of what a token holds (decoded):</p>
         <pre><code>{
   "sub": "member-10482",
   "ch": "<span class="docs-channel"></span>",
   "match": "Club vs Rivals FC",
+  "match_id": "5b0c6a52-6a0e-4c55-9d0e-2f3c1f0a7e11",
   "iat": 1797000000,
   "exp": 1797021600
 }</code></pre>
@@ -478,7 +534,7 @@
         <ol>
           <li>It's three base64url parts and no longer than 4,096 characters.</li>
           <li>The header's <code>alg</code> is <code>HS256</code>, and the signature matches the account's current secret.</li>
-          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters; <code>media</code>, if present, is <code>"video"</code> or <code>"audio"</code>.</li>
+          <li><code>sub</code> is a non-empty string of up to 100 characters; <code>exp</code> is a number; <code>iat</code>, if present, is a number; <code>match</code>, if present, is a string of up to 200 characters; <code>match_id</code>, if present, is a string of 1 to 100 characters; there's no <code>scope</code>; <code>media</code>, if present, is <code>"video"</code> or <code>"audio"</code>.</li>
           <li><code>ch</code> is the channel in the player link.</li>
           <li>It lasts no more than <b>12 hours</b>: <code>exp</code> is at most 12 hours after <code>iat</code>, or after now if there's no <code>iat</code>.</li>
           <li><code>iat</code>, if present, isn't more than a minute in the future.</li>
@@ -507,7 +563,7 @@ export function playerUrl(member, match, media = 'video') {
   const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
   // From kick-off, not from now, and never more than 12 hours.
   const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
-  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp };
+  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, match_id: String(match.id), iat: now, exp };
   if (media === 'audio') claims.media = 'audio';
   const token = jwt.sign(claims, process.env.RWP_TOKEN_SECRET, { algorithm: 'HS256' });
   const player = media === 'audio' ? '/audio' : '';
@@ -537,7 +593,7 @@ export function playerUrl(member, match, media = 'video') {
   const now = Math.floor(Date.now() / 1000);
   const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
   const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
-  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp };
+  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, match_id: String(match.id), iat: now, exp };
   if (media === 'audio') claims.media = 'audio';
   const token = signToken(claims, process.env.RWP_TOKEN_SECRET);
   const player = media === 'audio' ? '/audio' : '';
@@ -552,10 +608,10 @@ BASE = "<span class="docs-base"></span>"
 CHANNEL_ID = os.environ["RWP_CHANNEL_ID"]
 
 # media: "video" or "audio"
-def player_url(member_id, match_title, kickoff_unix, media="video"):
+def player_url(member_id, match_id, match_title, kickoff_unix, media="video"):
     now = int(time.time())
     exp = min(kickoff_unix + 4 * 3600, now + 12 * 3600)
-    claims = {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "iat": now, "exp": exp}
+    claims = {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "match_id": str(match_id), "iat": now, "exp": exp}
     if media == "audio":
         claims["media"] = "audio"
     token = jwt.encode(claims, os.environ["RWP_TOKEN_SECRET"], algorithm="HS256")
@@ -566,7 +622,7 @@ def player_url(member_id, match_title, kickoff_unix, media="video"):
         <pre><code>use Firebase\JWT\JWT; // composer require firebase/php-jwt
 
 // $media: 'video' or 'audio'
-function playerUrl($memberId, $matchTitle, $kickoffUnix, $media = 'video') {
+function playerUrl($memberId, $matchId, $matchTitle, $kickoffUnix, $media = 'video') {
     $base = '<span class="docs-base"></span>';
     $channelId = getenv('RWP_CHANNEL_ID');
     $now = time();
@@ -575,6 +631,7 @@ function playerUrl($memberId, $matchTitle, $kickoffUnix, $media = 'video') {
         'sub' => (string) $memberId,
         'ch' => $channelId,
         'match' => $matchTitle,
+        'match_id' => (string) $matchId,
         'iat' => $now,
         'exp' => $exp,
     ];
@@ -648,7 +705,176 @@ function playerUrl($memberId, $matchTitle, $kickoffUnix, $media = 'video') {
 
       <section class="panel">
         <h3>Stats</h3>
-        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns. The CSV, Excel and PDF exports include the same columns. Only viewers with a valid token and the current device are counted.</p>
+        <p>On the <b>Stats</b> page, Signed Tokens viewers show as one row per member per match, with <b>Viewer ID</b> (from <code>sub</code>) and <b>Match</b> (from <code>match</code>, or the broadcast when there's none) columns, grouped by <code>match_id</code> when the token has one. The CSV, Excel and PDF exports include the same columns. Only viewers with a valid token and the current device are counted.</p>
+      </section>
+
+      <section class="panel">
+        <h3>Viewing records</h3>
+        <p>For refund decisions: what each member managed to watch or listen to, and what went wrong. The club site's server reads one member's records and shows them in its own admin panel; a person decides each refund. They're also under <b>Signed Tokens → Viewing records</b> on this dashboard.</p>
+        <h4>What's recorded</h4>
+        <p>One <b>session</b> each time a player opens with a valid token, or its <b>Watch here instead</b> button is pressed, until the page closes or stops for good. Sessions that never played are kept too.</p>
+        <table class="tokens-fields">
+          <thead><tr><th>Field</th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td><code>id</code></td><td>The session's ID.</td></tr>
+            <tr><td><code>media</code></td><td><code>video</code> or <code>audio</code>.</td></tr>
+            <tr><td><code>opened_at</code></td><td>When the player opened.</td></tr>
+            <tr><td><code>first_played_at</code>, <code>last_played_at</code></td><td>When sound or picture first started, and the last time it was known to be playing. <code>null</code> if it never played.</td></tr>
+            <tr><td><code>played_seconds</code></td><td>Real time spent playing: the picture or sound moving forward. Time paused, frozen, on the thumbnail or waiting for the stream isn't counted.</td></tr>
+            <tr><td><code>startup_seconds</code></td><td>From pressing play to playback starting, the first time. <code>null</code> if it never started.</td></tr>
+            <tr><td><code>stall_count</code>, <code>stall_seconds</code></td><td>Freezes: wanted playback stopping for more than a second after it had started. Pausing and loading (first time, or after pressing play again) aren't freezes. When the broadcast itself drops, that shows in the broadcast's <code>gaps</code>, not as each member's freeze.</td></tr>
+            <tr><td><code>errors</code></td><td>Each playback error: <code>at</code> and a <code>code</code>: <code>network</code>, <code>media</code>, <code>refused</code> (the stream refused this player), <code>blocked_country</code> or <code>other</code>. Up to 50.</td></tr>
+            <tr><td><code>end_reason</code></td><td><code>closed</code> (closed or left the page), <code>other_device</code> (opened elsewhere), <code>expired</code> (the token ran out), <code>stream_ended</code> (the broadcast finished: offline for 5 minutes after it was live), <code>error</code> (an error after the last playback and nothing played again before the page closed), <code>lost_contact</code> (no check-in for 2 minutes), or <code>null</code> while still open. <code>closed</code>, <code>stream_ended</code>, <code>error</code> and <code>lost_contact</code> are undone if playback carries on afterwards.</td></tr>
+            <tr><td><code>device</code></td><td>A broad description, such as <code>iPhone, Safari</code>.</td></tr>
+            <tr><td><code>server_seen_seconds</code>, <code>server_last_seen_at</code></td><td>A cross-check the member's browser can't change: how long this server saw the session fetching the stream (loading or playing, including while paused), and when it last did. <code>null</code> if it never fetched it.</td></tr>
+          </tbody>
+        </table>
+        <p>The browser reports most of these, so a determined person could change them; the server keeps them honest where it can (a total never goes down, or grows faster than real time). Anything not recorded is <code>null</code>, never <code>0</code>.</p>
+        <p>Each match also has its <b>broadcast</b>: when it went live (<code>started_at</code>) and finished (<code>ended_at</code>, <code>null</code> while live), and <code>gaps</code> when the incoming stream dropped. A match with more than one broadcast gets the first start, the last finish and the time between as gaps. <code>null</code> if no broadcast was recorded while the match was open.</p>
+
+        <h4>Request</h4>
+        <pre><code>GET <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}?viewer={sub}
+Authorization: Bearer {STATS_TOKEN}</code></pre>
+        <ul>
+          <li><code>viewer</code>: required, the member's <code>sub</code>, URL-encoded, up to 100 characters.</li>
+          <li><code>match_id</code>: optional, only that match.</li>
+          <li>Call it from the club site's server only. The reply has no CORS headers and isn't cached.</li>
+        </ul>
+
+        <h4>The stats token</h4>
+        <p>A short-lived JWT signed with the same secret, with HS256, made fresh for each request:</p>
+        <pre><code>{ "scope": "stats:read", "iat": 1797000000, "exp": 1797000060 }</code></pre>
+        <p>It's accepted only if the signature matches the current secret (or the previous one during its 24 hours), the algorithm is HS256, <code>scope</code> is exactly <code>stats:read</code>, <code>iat</code> and <code>exp</code> are both there with <code>exp</code> no more than 5 minutes after <code>iat</code>, it's in date (one minute's allowance either way), and the channel belongs to the account whose secret signed it. A member's player token is always refused here, because it has no <code>scope</code>.</p>
+
+        <h4>Reply</h4>
+        <pre><code>{
+  "viewer": "member-10482",
+  "recorded_from": "2027-01-05T00:00:00.000Z",
+  "matches": [
+    {
+      "match_id": "5b0c6a52-6a0e-4c55-9d0e-2f3c1f0a7e11",
+      "match": "Club vs Rivals FC",
+      "broadcast": {
+        "started_at": "2027-01-09T14:50:00.000Z",
+        "ended_at": "2027-01-09T16:58:00.000Z",
+        "gaps": [{ "from": "2027-01-09T15:31:10.000Z", "to": "2027-01-09T15:33:40.000Z" }]
+      },
+      "sessions": [
+        {
+          "id": "s_Q2xH9vX0aLk3PqRt",
+          "media": "video",
+          "opened_at": "2027-01-09T14:41:00.000Z",
+          "first_played_at": "2027-01-09T14:50:06.000Z",
+          "last_played_at": "2027-01-09T15:58:20.000Z",
+          "played_seconds": 3720,
+          "startup_seconds": 2.1,
+          "stall_count": 9,
+          "stall_seconds": 214,
+          "errors": [{ "at": "2027-01-09T15:58:20.000Z", "code": "network" }],
+          "end_reason": "error",
+          "device": "iPhone, Safari",
+          "server_seen_seconds": 4050,
+          "server_last_seen_at": "2027-01-09T15:59:02.000Z"
+        }
+      ]
+    }
+  ]
+}</code></pre>
+        <ul>
+          <li>All times are UTC, in ISO 8601.</li>
+          <li><code>recorded_from</code> is when recording began (or the start of the period still kept). For a match before it, "no records" doesn't mean the member didn't watch.</li>
+          <li>Newest match first; sessions in the order they were opened.</li>
+          <li>A member with no records gets <code>200</code> with an empty <code>matches</code> list.</li>
+          <li>Tokens without <code>match_id</code> are grouped by <code>match</code> (or by broadcast), with <code>match_id</code> <code>null</code>.</li>
+        </ul>
+        <table class="tokens-fields">
+          <thead><tr><th>Status</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><code>400</code></td><td><code>viewer</code> is missing or over 100 characters, or <code>match_id</code> is empty or over 100.</td></tr>
+            <tr><td><code>401</code></td><td>The stats token is missing, invalid, expired, too long-lived or has the wrong scope.</td></tr>
+            <tr><td><code>404</code></td><td>The channel doesn't exist or belongs to another account.</td></tr>
+            <tr><td><code>429</code></td><td>Over 60 requests a minute for the account. Wait for <code>Retry-After</code> seconds.</td></tr>
+          </tbody>
+        </table>
+        <p>If the request fails or times out, the club site should say "viewing records aren't available" rather than showing nothing, so an outage never looks like "didn't watch".</p>
+
+        <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
+        <pre><code>import jwt from 'jsonwebtoken';
+
+const BASE = '<span class="docs-base"></span>';
+const CHANNEL_ID = process.env.RWP_CHANNEL_ID;
+
+// null means the records couldn't be fetched - show "viewing records aren't available".
+export async function viewingRecords(memberId, matchId) {
+  const now = Math.floor(Date.now() / 1000);
+  const statsToken = jwt.sign({ scope: 'stats:read', iat: now, exp: now + 60 },
+    process.env.RWP_TOKEN_SECRET, { algorithm: 'HS256' });
+  const url = new URL(`${BASE}/api/viewing/${CHANNEL_ID}`);
+  url.searchParams.set('viewer', String(memberId));
+  if (matchId) url.searchParams.set('match_id', String(matchId));
+  try {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${statsToken}` }, signal: AbortSignal.timeout(10000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}</code></pre>
+
+        <h4>Python, with <code>PyJWT</code> and <code>requests</code></h4>
+        <pre><code>import os, time
+import jwt, requests  # pip install PyJWT requests
+
+BASE = "<span class="docs-base"></span>"
+CHANNEL_ID = os.environ["RWP_CHANNEL_ID"]
+
+# None means the records couldn't be fetched - show "viewing records aren't available".
+def viewing_records(member_id, match_id=None):
+    now = int(time.time())
+    stats_token = jwt.encode({"scope": "stats:read", "iat": now, "exp": now + 60},
+                             os.environ["RWP_TOKEN_SECRET"], algorithm="HS256")
+    params = {"viewer": str(member_id)}
+    if match_id:
+        params["match_id"] = str(match_id)
+    try:
+        r = requests.get(f"{BASE}/api/viewing/{CHANNEL_ID}", params=params,
+                         headers={"Authorization": f"Bearer {stats_token}"}, timeout=10)
+        return r.json() if r.ok else None
+    except requests.RequestException:
+        return None</code></pre>
+
+        <h4>PHP, with <code>firebase/php-jwt</code></h4>
+        <pre><code>use Firebase\JWT\JWT;
+
+// null means the records couldn't be fetched - show "viewing records aren't available".
+function viewingRecords($memberId, $matchId = null) {
+    $base = '<span class="docs-base"></span>';
+    $channelId = getenv('RWP_CHANNEL_ID');
+    $now = time();
+    $statsToken = JWT::encode(['scope' => 'stats:read', 'iat' => $now, 'exp' => $now + 60],
+        getenv('RWP_TOKEN_SECRET'), 'HS256');
+    $query = ['viewer' => (string) $memberId];
+    if ($matchId !== null) {
+        $query['match_id'] = (string) $matchId;
+    }
+    $context = stream_context_create(['http' => [
+        'header' => "Authorization: Bearer $statsToken",
+        'timeout' => 10,
+        'ignore_errors' => true,
+    ]]);
+    $body = @file_get_contents("$base/api/viewing/$channelId?" . http_build_query($query), false, $context);
+    if ($body === false || !preg_match('#^HTTP/\S+ 200#', $http_response_header[0] ?? '')) {
+        return null;
+    }
+    return json_decode($body, true);
+}</code></pre>
+
+        <h4>Privacy</h4>
+        <ul>
+          <li>Members are identified by <code>sub</code> only. Viewing records hold no names, email addresses, IP addresses or locations.</li>
+          <li>They're deleted automatically after the time set under <b>Viewing records → Keep viewing records for</b> (24 months unless changed).</li>
+          <li><b>Delete this viewer's records</b> on that page removes everything held for one viewer ID: viewing records and Stats rows, on every channel.</li>
+          <li>The club must describe these records in its privacy policy, including how long they're kept, before using them with real fans.</li>
+        </ul>
       </section>
 
       <section class="panel">
@@ -674,6 +900,7 @@ function playerUrl($memberId, $matchTitle, $kickoffUnix, $media = 'video') {
             <tr><td>The stream stops by itself with the one-device message</td><td>The same <code>sub</code> opened it somewhere else, including another tab</td><td>Expected. Give each member their own <code>sub</code>.</td></tr>
             <tr><td>Different members knock each other off</td><td>They share a <code>sub</code></td><td>Use a unique ID per member.</td></tr>
             <tr><td>A player link plays when opened directly</td><td>You're signed in to this dashboard as the channel's owner</td><td>Expected for the owner. Test in a private window.</td></tr>
+            <tr><td>The viewing records request gets <code>401</code></td><td>The stats token has no <code>"scope": "stats:read"</code>, lasts over 5 minutes, has no <code>iat</code>, or the server's clock is out</td><td>Make a fresh one for each request with <code>exp = iat + 60</code>; check the server's clock.</td></tr>
             <tr><td>Nothing plays, no message</td><td>The stream isn't live yet</td><td>The player goes live by itself once streaming starts.</td></tr>
           </tbody>
         </table>

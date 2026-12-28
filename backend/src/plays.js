@@ -137,7 +137,7 @@ function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = nul
 
   const geo = geoip.lookupIp(ip);
   plays.push({
-    ...(viewer ? { viewerId: viewer.viewerId, matchKey: viewer.matchKey, matchTitle: viewer.matchTitle } : {}),
+    ...(viewer ? { viewerId: viewer.viewerId, matchKey: viewer.matchKey, matchId: viewer.matchId || null, matchTitle: viewer.matchTitle } : {}),
     id: crypto.randomUUID(),
     owner: channel.owner,
     channelId,
@@ -334,4 +334,15 @@ setInterval(flush, FLUSH_INTERVAL_MS).unref();
   });
 });
 
-module.exports = { recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows, shortenIp, tidyIpAddresses, reassignChannels, deleteByOwner };
+// Signed Tokens: every Stats row for one viewer ID (the dashboard's
+// "Delete this viewer's records").
+function deleteViewer(account, viewerId) {
+  ensureLoaded();
+  const before = plays.length;
+  plays = plays.filter((p) => !(p.owner === account && p.viewerId === viewerId));
+  const n = before - plays.length;
+  if (n) { dirty = true; flush(); }
+  return n;
+}
+
+module.exports = { flushNow: flush, deleteViewer, recordPlay, listPlays, countActiveViewers, deletePlays, replaceDirectRows, shortenIp, tidyIpAddresses, reassignChannels, deleteByOwner };
