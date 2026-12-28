@@ -70,9 +70,11 @@ function freePort() {
 
 // The whole app in a child process, on its own port and data folder, with
 // a signed-in dashboard session for u1 (cookie below).
-async function startServer(db = baseDb()) {
+// `files`: more data files to start with, e.g. { 'plays.json': {...} }.
+async function startServer(db = baseDb(), files = {}) {
   const dir = tempDir('rwp-server-');
   fs.writeFileSync(path.join(dir, 'db.json'), JSON.stringify(db));
+  Object.entries(files).forEach(([name, data]) => fs.writeFileSync(path.join(dir, name), JSON.stringify(data)));
   const sid = 'test-session';
   fs.writeFileSync(path.join(dir, 'sessions.json'), JSON.stringify({
     [sid]: { cookie: { originalMaxAge: 1e9, expires: new Date(Date.now() + 1e9).toISOString(), httpOnly: true, path: '/' }, isAdmin: true, account: 'org1', userId: 'u1', email: 'owner@example.test' },

@@ -8,6 +8,7 @@ const { requireAuth } = require('../authMiddleware');
 const { currentAccount } = require('../accounts');
 const plays = require('../plays');
 const viewing = require('../viewing');
+const findViewer = require('../findViewer');
 const { audioOn } = require('../embedSecurity');
 
 const router = express.Router();
@@ -82,20 +83,7 @@ router.get('/viewers', (req, res) => {
   const account = currentAccount(req);
   const channel = readDb().channels[req.query.channelId];
   if (!channel || channel.owner !== account) return res.status(404).json({ error: 'Channel not found' });
-  const key = signedTokens.watermarkKey(account);
-  const byViewer = new Map();
-  plays.listPlays({ owner: account, channelId: channel.id, from: req.query.from || undefined, to: req.query.to || undefined })
-    .filter((p) => p.viewerId)
-    .forEach((p) => {
-      if (!byViewer.has(p.viewerId)) {
-        byViewer.set(p.viewerId, { viewerId: p.viewerId, code: signedTokens.watermarkCode(account, channel.id, p.viewerId, key), plays: [] });
-      }
-      byViewer.get(p.viewerId).plays.push({
-        match: p.matchTitle || '', firstPlayAt: p.firstPlayAt, latestPlayAt: p.latestPlayAt,
-        city: p.city || '', country: p.country || '', type: p.type || '',
-      });
-    });
-  res.json({ viewers: Array.from(byViewer.values()) });
+  res.json({ viewers: findViewer.candidates({ account, channelId: channel.id, from: req.query.from, to: req.query.to }) });
 });
 
 // Viewing records: one viewer's sessions on a channel, as the club site's

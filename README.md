@@ -656,6 +656,12 @@ errors, the device (`iPhone, Safari`) and why it ended (`closed`,
   member's sessions for each match: members, how many never got it playing,
   freezes, errors, how sessions ended and the 10 worst affected. The same
   summaries are under **Matches** on the dashboard page below.
+- `POST /api/viewing/<channel id>/find` (same token) takes pictures or a
+  clip of a leaked recording and says which member's player it came from,
+  like **Signed Tokens → Find the viewer**. The server reads them with
+  ffmpeg (PNG, JPEG, WebP, MP4, MOV, MKV and WebM only, checked from the
+  file's first bytes) and deletes them straight away. 20 searches an hour
+  per account, 2 at once on the server.
 - **Signed Tokens → Viewing records** shows those match summaries, looks up a viewer, deletes everything
   held for one viewer ID (viewing records and Stats rows), and sets how long
   records are kept (24 months unless changed; older ones are deleted

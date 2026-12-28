@@ -25,5 +25,8 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: backend/package-lock.json
+      # The Find the viewer tests read pictures and clips with ffmpeg, as the
+      # server does.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: npm ci
       - run: npm test

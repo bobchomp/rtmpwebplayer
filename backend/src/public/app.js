@@ -2997,9 +2997,10 @@
           findBusy = false;
           updateFindButtons();
           findStatus.textContent = 'Checked ' + viewers.length + ' viewer' + (viewers.length === 1 ? '' : 's') + '.';
-          if (best.score >= 7 && best.score - second >= 2.5) {
+          var verdict = RWPWatermark.verdict(best.score, second);
+          if (verdict === 'found') {
             showFindResult(true, 'Viewer ' + best.viewer.viewerId, 'This recording came from their player. ' + strength, best.viewer);
-          } else if (best.score >= 5.5 && best.score - second >= 1.5) {
+          } else if (verdict === 'probable') {
             showFindResult(true, 'Probably viewer ' + best.viewer.viewerId, 'A likely match, but not a certain one. Add more stills from other moments in the recording to make sure. ' + strength, best.viewer);
           } else {
             showFindResult(false, 'No viewer found',
@@ -3147,7 +3148,7 @@
         '',
         'Goal: show a members-only live stream on the club site.',
         'The club site server signs a JWT; the player verifies it.',
-        'One read-only API: viewing records (below).',
+        'Optional API, all with a stats token: viewing records, match summaries, find the viewer (below).',
         '',
         'Player URL:  ' + base + '/embed/{CHANNEL_ID}?token={JWT}',
         'Channel ID:  ' + first,
@@ -3215,6 +3216,16 @@
         '        errors: { code: sessions }, end_reasons: { reason | open: sessions },',
         '        worst_affected: [{ viewer, sessions, played_seconds, stall_count,',
         '          stall_seconds, errors }] (up to 10) }] }  Newest first.',
+        '',
+        'Find the viewer: which member\'s player a leaked recording came from.',
+        '  POST ' + base + '/api/viewing/{CHANNEL_ID}/find[?from=YYYY-MM-DD][&to=YYYY-MM-DD]',
+        '  Same stats token. multipart/form-data, field "files": up to 12 files, 200 MB each',
+        '    (PNG/JPEG/WebP pictures, MP4/MOV/MKV/WebM clips). Default dates: last 14 days (UTC).',
+        '  200 { result: found | probable | not_found | no_viewers, viewer | null, score,',
+        '        next_score, closest: [{ viewer, score }] (top 5), checked, stills,',
+        '        unreadable: [names], invisible_code_on, from, to }',
+        '  400 bad/unreadable files or dates, 413 file too big, 429 over 60/min or',
+        '  20 searches/hour, 503 busy (Retry-After). Allow a long timeout (~2 min).',
         '',
         'A new secret: the old one still works for 24 h (or until stopped early).',
         'Deleting the secret stops every existing token working.'
