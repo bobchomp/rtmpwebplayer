@@ -489,7 +489,11 @@
 
       <section class="panel">
         <h3>Making a token</h3>
-        <p>Make a fresh token each time a member opens the match page. Each example builds the player link for one member and one match.</p>
+        <p>Make a fresh token each time a member opens the match page. Each example builds the player link for one member, one match and one player: <code>'video'</code> or <code>'audio'</code>.</p>
+        <ul>
+          <li>Only make the links a member's pass includes. A member allowed both gets two links, one for each player.</li>
+          <li>A video token has no <code>media</code> claim. An audio token has <code>"media": "audio"</code> and goes in the <code>/audio</code> link. Neither works in the other player.</li>
+        </ul>
 
         <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
         <pre><code>import jwt from 'jsonwebtoken'; // npm install jsonwebtoken
@@ -497,28 +501,47 @@
 const BASE = '<span class="docs-base"></span>';
 const CHANNEL_ID = process.env.RWP_CHANNEL_ID;
 
-export function playerUrl(member, match) {
+// media: 'video' or 'audio'
+export function playerUrl(member, match, media = 'video') {
   const now = Math.floor(Date.now() / 1000);
   const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
   // From kick-off, not from now, and never more than 12 hours.
   const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
-  const token = jwt.sign(
-    { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp },
-    process.env.RWP_TOKEN_SECRET,
-    { algorithm: 'HS256' }
-  );
-  return `${BASE}/embed/${CHANNEL_ID}?token=${token}`;
-}</code></pre>
+  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp };
+  if (media === 'audio') claims.media = 'audio';
+  const token = jwt.sign(claims, process.env.RWP_TOKEN_SECRET, { algorithm: 'HS256' });
+  const player = media === 'audio' ? '/audio' : '';
+  return `${BASE}/embed/${CHANNEL_ID}${player}?token=${token}`;
+}
+
+// A member whose pass includes both:
+// const videoUrl = playerUrl(member, match, 'video');
+// const audioUrl = playerUrl(member, match, 'audio');</code></pre>
 
         <h4>Node.js, with no library</h4>
         <pre><code>import crypto from 'node:crypto';
 
+const BASE = '<span class="docs-base"></span>';
+const CHANNEL_ID = process.env.RWP_CHANNEL_ID;
+
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-export function signToken(claims, secret) {
+function signToken(claims, secret) {
   const body = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
   const signature = crypto.createHmac('sha256', secret).update(body).digest('base64url');
   return `${body}.${signature}`;
+}
+
+// media: 'video' or 'audio'
+export function playerUrl(member, match, media = 'video') {
+  const now = Math.floor(Date.now() / 1000);
+  const kickoff = Math.floor(Date.parse(match.kickoffAt) / 1000);
+  const exp = Math.min(kickoff + 4 * 60 * 60, now + 12 * 60 * 60);
+  const claims = { sub: String(member.id), ch: CHANNEL_ID, match: match.title, iat: now, exp };
+  if (media === 'audio') claims.media = 'audio';
+  const token = signToken(claims, process.env.RWP_TOKEN_SECRET);
+  const player = media === 'audio' ? '/audio' : '';
+  return `${BASE}/embed/${CHANNEL_ID}${player}?token=${token}`;
 }</code></pre>
 
         <h4>Python, with <code>PyJWT</code></h4>
@@ -528,32 +551,41 @@ import jwt  # pip install PyJWT
 BASE = "<span class="docs-base"></span>"
 CHANNEL_ID = os.environ["RWP_CHANNEL_ID"]
 
-def player_url(member_id, match_title, kickoff_unix):
+# media: "video" or "audio"
+def player_url(member_id, match_title, kickoff_unix, media="video"):
     now = int(time.time())
     exp = min(kickoff_unix + 4 * 3600, now + 12 * 3600)
-    token = jwt.encode(
-        {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "iat": now, "exp": exp},
-        os.environ["RWP_TOKEN_SECRET"],
-        algorithm="HS256",
-    )
-    return f"{BASE}/embed/{CHANNEL_ID}?token={token}"</code></pre>
+    claims = {"sub": str(member_id), "ch": CHANNEL_ID, "match": match_title, "iat": now, "exp": exp}
+    if media == "audio":
+        claims["media"] = "audio"
+    token = jwt.encode(claims, os.environ["RWP_TOKEN_SECRET"], algorithm="HS256")
+    player = "/audio" if media == "audio" else ""
+    return f"{BASE}/embed/{CHANNEL_ID}{player}?token={token}"</code></pre>
 
         <h4>PHP, with <code>firebase/php-jwt</code></h4>
         <pre><code>use Firebase\JWT\JWT; // composer require firebase/php-jwt
 
-$base = '<span class="docs-base"></span>';
-$channelId = getenv('RWP_CHANNEL_ID');
-$now = time();
-$exp = min($kickoffUnix + 4 * 3600, $now + 12 * 3600);
-$token = JWT::encode([
-    'sub' => (string) $memberId,
-    'ch' => $channelId,
-    'match' => $matchTitle,
-    'iat' => $now,
-    'exp' => $exp,
-], getenv('RWP_TOKEN_SECRET'), 'HS256');
-$playerUrl = "$base/embed/$channelId?token=$token";</code></pre>
-        <p>Any other language works the same way: use a well-known JWT library, choose HS256, and sign the fields above with the secret.</p>
+// $media: 'video' or 'audio'
+function playerUrl($memberId, $matchTitle, $kickoffUnix, $media = 'video') {
+    $base = '<span class="docs-base"></span>';
+    $channelId = getenv('RWP_CHANNEL_ID');
+    $now = time();
+    $exp = min($kickoffUnix + 4 * 3600, $now + 12 * 3600);
+    $claims = [
+        'sub' => (string) $memberId,
+        'ch' => $channelId,
+        'match' => $matchTitle,
+        'iat' => $now,
+        'exp' => $exp,
+    ];
+    if ($media === 'audio') {
+        $claims['media'] = 'audio';
+    }
+    $token = JWT::encode($claims, getenv('RWP_TOKEN_SECRET'), 'HS256');
+    $player = $media === 'audio' ? '/audio' : '';
+    return "$base/embed/$channelId$player?token=$token";
+}</code></pre>
+        <p>Any other language works the same way: use a well-known JWT library, choose HS256, sign the fields above with the secret, and add <code>"media": "audio"</code> only for audio links.</p>
       </section>
 
       <section class="panel">
