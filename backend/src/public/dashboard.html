@@ -12,6 +12,7 @@
 
 <div id="dashboard-view" class="view hidden">
   <header>
+    <div class="header-brand">
     <h1 class="wordmark">
       <svg class="wordmark-icon" viewBox="0 0 32 32" aria-hidden="true">
         <path class="wm-arc wm-arc-1" d="M9 9 A16 16 0 0 1 25 25"/>
@@ -21,6 +22,8 @@
       </svg>
       <span class="wordmark-text">RTMP <b>Web Player</b></span>
     </h1>
+      <a href="/admin" id="admin-panel-btn" class="secondary hidden">Admin panel</a>
+    </div>
     <div class="detail-header-actions header-channel-actions hidden" id="header-channel-actions">
       <span class="channel-name" id="detail-name"></span>
     </div>
@@ -50,7 +53,6 @@
           <a href="#/how-to-use" id="how-to-use-btn" role="menuitem">How to use</a>
         </div>
       </div>
-      <a href="/admin" id="admin-panel-btn" class="secondary hidden">Admin panel</a>
       <button id="logout-btn" class="secondary">Log out</button>
     </div>
   </header>
@@ -449,7 +451,7 @@
       <section class="panel">
         <h2>Signed Tokens: documentation</h2>
         <p>Signed Tokens let a channel's stream be watched only by people your own website lets in, such as paying members of a club. Your website's server makes a short <b>signed token</b> for each member and puts it in the player link. The player checks the token and plays, or explains why it can't.</p>
-        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here: there is no API to call.</p>
+        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here. Making tokens needs no API call; the one API, for reading viewing records, is optional (see Viewing records below).</p>
         <ul>
           <li><b>One shared secret</b>, kept on the club site's server.</li>
           <li><b>One token per member per page load</b>, signed with that secret (a standard JWT, HS256).</li>

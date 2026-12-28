@@ -130,6 +130,7 @@ header {
   margin-bottom: 28px;
 }
 header .wordmark { flex-shrink: 0; }
+.header-brand { display: flex; align-items: center; gap: 16px; flex-shrink: 0; flex-wrap: wrap; }
 .header-channel-actions { margin-right: auto; }
 /* max-content minimums stop the nav wrapping onto two rows; below this
    width there isn't room for all three side by side, so it falls back to
