@@ -35,6 +35,9 @@
     font: 600 clamp(11px, 1.45vw, 26px)/1 ui-monospace, Menlo, Consolas, monospace;
     letter-spacing: .03em; color: #fff; text-shadow: 0 0 1px #000; user-select: none;
   }
+  /* Only over the picture: hidden on the thumbnail and offline screen until
+     the video is actually playing. */
+  #wrap.marks-hidden #corner-mark, #wrap.marks-hidden #code-mark { visibility: hidden; }
   #trouble-label {
     position: absolute; top: calc(50% + 56px); left: 50%; transform: translateX(-50%);
     z-index: 3; color: #fff; pointer-events: none; text-align: center; max-width: 90%;
@@ -277,6 +280,12 @@
     ? ViewingTracker({ media: video, sid: function () { return access.sid; } })
     : { want: noop, error: noop, end: noop, reset: noop };
 
+  // The watermarks below show only while the video is playing (see
+  // .marks-hidden): on a plain offline screen they'd stand out.
+  var markWrap = document.getElementById('wrap');
+  markWrap.classList.add('marks-hidden');
+  function showMarks(on) { markWrap.classList.toggle('marks-hidden', !on); }
+
   // Signed Tokens: the corner watermark, when the channel has it on.
   if (access && access.corner) {
     var cornerMark = document.createElement('div');
@@ -483,6 +492,7 @@
   controlsBar.addEventListener('mouseleave', scheduleControlsIdle);
 
   function showOffline() {
+    showMarks(false);
     tracker.want(false, { discardStall: true });
     clearLoadTrouble();
     currentlyLive = false;
@@ -609,6 +619,7 @@
   // may never have observed going offline, if the gap between streams was
   // shorter than that) doesn't just sit there frozen on old, dead data.
   function prepareLive() {
+    showMarks(false);
     tracker.want(false, { discardStall: true });
     currentlyLive = true;
     playRequested = false;
@@ -780,6 +791,7 @@
   // called, even with no data buffered yet) - otherwise clicking early
   // during a retry would swap the thumbnail for a black video briefly.
   video.addEventListener('playing', function () {
+    showMarks(true);
     clearLoadTrouble();
     playButton.style.display = 'none';
     thumbOverlay.style.display = 'none';
