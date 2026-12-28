@@ -498,6 +498,7 @@
   var settingsWatermarkCode = document.getElementById('settings-watermark-code');
   var settingsPromptTitles = document.getElementById('settings-prompt-titles');
   var settingsPromptThumbnail = document.getElementById('settings-prompt-thumbnail');
+  var settingsQuoteTitles = document.getElementById('settings-quote-titles');
   var currentChannelData = null;
   var settingsCountries = [];
   var editMetadataBtn = document.getElementById('edit-metadata-btn');
@@ -2035,6 +2036,7 @@
           watermarkCode: settingsWatermarkCode.checked,
           promptTitles: settingsPromptTitles.checked,
           promptThumbnail: settingsPromptThumbnail.checked,
+          quoteTitles: settingsQuoteTitles.checked,
         }),
       }); })
         .then(function () {
@@ -2288,6 +2290,7 @@
     // On unless switched off.
     settingsPromptTitles.checked = c.promptTitles !== false;
     settingsPromptThumbnail.checked = c.promptThumbnail !== false;
+    settingsQuoteTitles.checked = c.quoteTitles !== false;
     var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
     watermarkSection.classList.toggle('disabled', !tokensMode);
     document.getElementById('settings-watermark-note').textContent = tokensMode

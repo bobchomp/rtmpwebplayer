@@ -518,7 +518,11 @@
       hls = null;
     }
 
-    if (lastCoverUrl) {
+    if (Date.now() < resumeUntil) {
+      video.poster = lastCoverUrl || DEFAULT_POSTER;
+      offlineLabel.textContent = 'The stream has stopped. It carries on here when it\'s back.';
+      offlineLabel.style.display = 'block';
+    } else if (lastCoverUrl) {
       video.poster = lastCoverUrl;
       offlineLabel.style.display = 'none';
     } else {
@@ -701,6 +705,11 @@
 
   var accessBlocked = false;
   var resumeAfterTakeover = false;
+  // Watching when the stream dropped: carry on by itself if it's back within
+  // half an hour (a dropped connection, or a break at half-time), but don't
+  // start a later broadcast nobody asked for.
+  var RESUME_WINDOW_MS = 30 * 60 * 1000;
+  var resumeUntil = 0;
   var accessOverlay = document.getElementById('access-overlay');
   var accessMessage = document.getElementById('access-message');
   var accessWatchHere = document.getElementById('access-watch-here');
@@ -962,10 +971,17 @@
         // actually marks this as a new broadcast session needing a reload.
         var isNewSession = data.isLive && data.lastLiveAt && data.lastLiveAt !== lastSeenLiveAt;
         if (data.isLive && (!currentlyLive || isNewSession)) {
+          // Watching when it restarted, or when it dropped not long ago:
+          // carry on by itself rather than making them press play again.
+          var wasWatching = currentlyLive && playRequested && !video.paused;
           lastSeenLiveAt = data.lastLiveAt;
           prepareLive();
-          if (resumeAfterTakeover) startPlayback();
+          if (resumeAfterTakeover || wasWatching || Date.now() < resumeUntil) {
+            resumeUntil = 0;
+            startPlayback();
+          }
         } else if (!data.isLive) {
+          if (currentlyLive && playRequested && !video.paused) resumeUntil = Date.now() + RESUME_WINDOW_MS;
           showOffline();
         }
         resumeAfterTakeover = false;

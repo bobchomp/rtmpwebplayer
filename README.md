@@ -623,7 +623,9 @@ deleted while one of these channels is live or starting.
 
 On the **Stats** page these viewers show one row per member per match, with
 **Viewer ID** and **Match** columns (in the exports too). Rows are grouped by
-`match_id`, else by `match`, else by broadcast.
+`match_id`, else by `match`, else by broadcast. No IP address is kept for
+them (the column says "Not kept"): the viewer ID already says who it was, and
+the country, region and city are still worked out and kept.
 
 ### Viewing records (refund decisions)
 
@@ -654,7 +656,7 @@ errors, the device (`iPhone, Safari`) and why it ended (`closed`,
   held for one viewer ID (viewing records and Stats rows), and sets how long
   records are kept (24 months unless changed; older ones are deleted
   automatically). Members are identified by `sub` only: no names, emails,
-  IP addresses or locations.
+  IP addresses or locations, in viewing records or in Stats.
 
 ## Dev/staging deployment
 

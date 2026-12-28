@@ -146,7 +146,9 @@ function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = nul
     description: channel.description || '',
     platform,
     type: detectDeviceType(userAgent),
-    ip,
+    // Signed Tokens viewers are known by their viewer ID, so no IP address
+    // is kept for them (only the country, region and city it points to).
+    ...(viewer ? {} : { ip }),
     country: geo.country,
     region: geo.region,
     city: geo.city,
@@ -276,6 +278,12 @@ function tidyIpAddresses(now = new Date()) {
   let removed = 0;
   plays.forEach((p) => {
     if (!p.ip) return;
+    // Signed Tokens rows from before they stopped keeping one.
+    if (p.viewerId) {
+      delete p.ip;
+      removed++;
+      return;
+    }
     const seen = new Date(p.latestPlayAt || p.firstPlayAt).getTime();
     if (!Number.isFinite(seen)) return;
     if (seen < deleteBefore) {

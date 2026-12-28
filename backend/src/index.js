@@ -10,6 +10,7 @@ const session = require('express-session');
 const { sharedStore } = require('./sessionStore');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const authRoutes = require('./routes/auth');
 const auth0Routes = require('./routes/auth0');
@@ -152,8 +153,22 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // Loaded (and, on the dev stack, banner-injected) once at startup rather than
 // per-request - none of this changes while the process is running.
+// Each page asks for its own stylesheet and scripts with a short hash of
+// their contents (/style.css?v=1a2b3c4d), so after a deploy no browser or
+// proxy in between can pair the new page with an old stylesheet.
+function withFileVersions(html) {
+  return html.replace(/(href|src)="\/([\w-]+\.(?:css|js))"/g, (whole, attr, file) => {
+    try {
+      const hash = crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC_DIR, file))).digest('hex').slice(0, 8);
+      return `${attr}="/${file}?v=${hash}"`;
+    } catch (err) {
+      return whole;
+    }
+  });
+}
+
 function loadHtmlPage(filename) {
-  return withDevBanner(fs.readFileSync(path.join(PUBLIC_DIR, filename), 'utf8'));
+  return withFileVersions(withDevBanner(fs.readFileSync(path.join(PUBLIC_DIR, filename), 'utf8')));
 }
 
 const homepageHtml = stripStatusLinkOnDevSite(stripDevSiteLinkOnDevSite(loadHtmlPage('index.html')));

@@ -119,6 +119,11 @@
   var blocked = false;
   var lastSeenLiveAt = null;
   var startedAt = null;
+  // Listening when the stream dropped: carry on by itself if it's back
+  // within half an hour (a dropped connection, or a break at half-time),
+  // but don't start a later broadcast nobody asked for.
+  var RESUME_WINDOW_MS = 30 * 60 * 1000;
+  var resumeUntil = 0;
 
   function withAccess(url) {
     if (!access) return url;
@@ -130,7 +135,9 @@
   function showText() {
     if (!live) {
       titleEl.textContent = channelName;
-      subEl.textContent = 'Not live right now';
+      subEl.textContent = Date.now() < resumeUntil
+        ? 'The stream has stopped. It carries on here when it\'s back.'
+        : 'Not live right now';
     } else {
       titleEl.textContent = pageTitle || channelName;
       subEl.textContent = pageDescription || (pageTitle ? channelName : 'Live now');
@@ -219,6 +226,7 @@
     if (!hls) audio.play().catch(function () {});
   }
   function pause() {
+    resumeUntil = 0;
     wantPlaying = false;
     tracker.want(false);
     stopLoading();
@@ -302,11 +310,18 @@
     showText();
     tickElapsed();
     if (!elapsedTimer) elapsedTimer = setInterval(tickElapsed, 1000);
-    // A new broadcast while listening carries on with it.
-    if (wantPlaying) play(); else setButton('idle');
+    // A new broadcast while listening carries on with it, and so does one
+    // that comes back soon after dropping.
+    if (wantPlaying || Date.now() < resumeUntil) {
+      resumeUntil = 0;
+      play();
+    } else {
+      setButton('idle');
+    }
   }
 
   function goOffline() {
+    if (wantPlaying) resumeUntil = Date.now() + RESUME_WINDOW_MS;
     tracker.want(false, { discardStall: true });
     live = false;
     stopLoading();
@@ -326,6 +341,7 @@
     else if (reason !== 'other-device' && reason !== 'expired') tracker.error('refused', true);
     tracker.end(reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'error');
     blocked = true;
+    resumeUntil = 0;
     wantPlaying = false;
     stopLoading();
     stopHeartbeat();
