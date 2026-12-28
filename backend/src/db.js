@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const credentials = require('./credentials');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+// RWP_DATA_DIR: the automated tests (test/) run against a throwaway folder.
+const DATA_DIR = process.env.RWP_DATA_DIR ? path.resolve(process.env.RWP_DATA_DIR) : path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 function ensureDb() {

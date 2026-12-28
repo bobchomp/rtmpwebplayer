@@ -760,6 +760,22 @@ Running `docker compose up -d --build` directly still works exactly as
 before and bypasses this check entirely - `./deploy.sh` only helps if it's
 actually the command you reach for.
 
+## Automated tests
+
+`backend/test/` checks the rules most likely to hurt if they broke: which
+player and stats tokens are accepted, the viewing records counting rules
+(never going down, no time counted twice, lost contact, broadcast drops,
+retention), the club site's endpoint and its errors, Stats keeping no IP
+address for members, and title quotes. Each test uses its own throwaway data
+folder, so it never touches `backend/data`.
+
+```bash
+cd backend && npm ci && npm test
+```
+
+GitHub runs them on every push to `dev` and `main` (the **Tests** workflow,
+`.github/workflows/tests.yml`); a red cross on a commit means one failed.
+
 ## Production security checklist
 
 - The backend's port **4000** is published on `127.0.0.1` only, so the
