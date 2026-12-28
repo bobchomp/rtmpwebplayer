@@ -87,13 +87,29 @@ function requestedByEmbed(req) {
 // still works. The Public Link is a separate output and is unaffected.
 // Signed Tokens: hidden from everyone but the owner unless the request
 // carries a valid token and the current session (see signedTokens.js).
-function embedHiddenFor(req, channel, ownsChannel) {
-  if (channel.websiteMode === 'tokens') {
-    if (ownsChannel(channel, req.session && req.session.account)) return false;
-    return !require('./signedTokens').viewerAccess(req, channel).ok;
-  }
-  return channel.embedEnabled === false && requestedByEmbed(req)
-    && !ownsChannel(channel, req.session && req.session.account);
+// The audio player ({ audio: true }) only plays while the channel has an
+// Audio player output switched on, and follows the same Signed Tokens rules
+// as the video.
+function audioOn(channel) {
+  return (channel.outputs || []).some((o) => o.type === 'audio' && o.enabled !== false);
 }
 
-module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor };
+// A request carrying a Signed Tokens token is checked as a viewer, even from
+// the channel's signed-in owner: that's how the dashboard's "Try a test
+// token" shows exactly what a member sees.
+function asViewer(req) {
+  return typeof (req.query && req.query.token) === 'string' && req.query.token !== '';
+}
+
+function embedHiddenFor(req, channel, ownsChannel, { audio = false } = {}) {
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
+  if (audio && !audioOn(channel) && !isOwner) return true;
+  if (channel.websiteMode === 'tokens') {
+    if (isOwner) return false;
+    return !require('./signedTokens').viewerAccess(req, channel, { audio }).ok;
+  }
+  if (audio) return false;
+  return channel.embedEnabled === false && requestedByEmbed(req) && !isOwner;
+}
+
+module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn, asViewer };

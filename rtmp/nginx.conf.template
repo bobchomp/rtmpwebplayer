@@ -1,4 +1,8 @@
-worker_processes auto;
+# One worker: nginx-rtmp only hands a stream to readers on the same worker
+# as the encoder, and the relays (YouTube, Facebook, custom RTMP, the audio
+# player) all read it back from here. With several workers a relay could
+# randomly get nothing. One worker is plenty for this.
+worker_processes 1;
 error_log /dev/stderr warn;
 pid /tmp/nginx.pid;
 
@@ -79,6 +83,16 @@ http {
         # (bitrate, resolution, frame rate) for the Stream health box.
         location = /stat {
             rtmp_stat all;
+        }
+
+        # The audio player's sound-only stream, written by relay-start.sh.
+        location /hls-audio/ {
+            types {
+                application/vnd.apple.mpegurl m3u8;
+                video/mp2t ts;
+            }
+            alias /tmp/hls-audio/;
+            add_header Cache-Control no-cache;
         }
 
         location /hls/ {

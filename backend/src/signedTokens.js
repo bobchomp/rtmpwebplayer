@@ -152,7 +152,10 @@ function decodePart(part) {
 
 // { ok: true, claims } or { ok: false, reason }. Reasons: missing, invalid,
 // wrong-channel, expired, too-long.
-function verifyToken(token, channel) {
+// { audio: true } for the audio player. A token's optional "media" claim
+// says which player it opens: "video" (the default, when it's left out) or
+// "audio". A fan allowed both gets two tokens.
+function verifyToken(token, channel, { audio = false } = {}) {
   if (typeof token !== 'string' || !token) return { ok: false, reason: 'missing' };
   const parts = token.split('.');
   if (parts.length !== 3 || token.length > 4096) return { ok: false, reason: 'invalid' };
@@ -180,20 +183,40 @@ function verifyToken(token, channel) {
 
   const claims = decodePart(parts[1]);
   if (!claims || typeof claims !== 'object') return { ok: false, reason: 'invalid' };
-  const { sub, ch, iat, exp, match } = claims;
+  const { sub, ch, iat, exp, match, media } = claims;
   if (typeof sub !== 'string' || !sub.trim() || sub.length > 100) return { ok: false, reason: 'invalid' };
   // iat is optional: some libraries only add it when asked. Without it, the
   // 12-hour limit counts from now instead.
   if (!Number.isFinite(exp) || (iat !== undefined && !Number.isFinite(iat))) return { ok: false, reason: 'invalid' };
   if (match !== undefined && (typeof match !== 'string' || match.length > 200)) return { ok: false, reason: 'invalid' };
+  if (media !== undefined && media !== 'video' && media !== 'audio') return { ok: false, reason: 'invalid' };
   if (ch !== channel.id) return { ok: false, reason: 'wrong-channel' };
 
   const now = Date.now() / 1000;
   const from = iat === undefined ? now : iat;
   if (exp - from > MAX_TOKEN_LIFE_S + (iat === undefined ? CLOCK_LEEWAY_S : 0) || from > now + CLOCK_LEEWAY_S) return { ok: false, reason: 'too-long' };
   if (exp <= now - CLOCK_LEEWAY_S) return { ok: false, reason: 'expired' };
+  if ((media || 'video') !== (audio ? 'audio' : 'video')) return { ok: false, reason: 'wrong-media' };
 
-  return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null } };
+  return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null, media: media || 'video' } };
+}
+
+// ---- Test tokens ----
+//
+// The dashboard's "Try a test token": a 2-hour token for member
+// "dashboard-test", signed with the current secret, so the owner can try the
+// player as a member would without the club site.
+const TEST_VIEWER = 'dashboard-test';
+
+function makeTestToken(channel, media) {
+  const settings = rawSettings(readDb(), channel.owner);
+  if (!settings.secret) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const claims = { sub: TEST_VIEWER, ch: channel.id, iat: now, exp: now + 2 * 60 * 60, match: 'Dashboard test' };
+  if (media === 'audio') claims.media = 'audio';
+  const signed = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
+  return `${signed}.${crypto.createHmac('sha256', settings.secret).update(signed).digest('base64url')}`;
 }
 
 // ---- Sessions: newest device wins ----
@@ -235,8 +258,8 @@ function isCurrentSession(channel, claims, sid) {
 // Whether this request (the player's status check or its playlist) may
 // see the stream: a valid token in ?token= and the current session in
 // ?sid=. { ok, reason, claims } - reasons as verifyToken, plus other-device.
-function viewerAccess(req, channel) {
-  const check = verifyToken(req.query.token, channel);
+function viewerAccess(req, channel, { audio = false } = {}) {
+  const check = verifyToken(req.query.token, channel, { audio });
   if (!check.ok) return check;
   if (!isCurrentSession(channel, check.claims, req.query.sid)) {
     return { ok: false, reason: 'other-device', claims: check.claims };
@@ -247,13 +270,15 @@ function viewerAccess(req, channel) {
 // Video pieces carry this instead of a token, so Cloudflare can cache one
 // copy for every viewer. It changes with each broadcast, so pieces can't be
 // fetched without a playlist from the current one.
-function segmentCode(channel) {
+// The audio stream's pieces get a different code, so an audio-only token
+// can't be used to fetch video pieces.
+function segmentCode(channel, { audio = false } = {}) {
   const key = process.env.WEBHOOK_SECRET || process.env.SESSION_SECRET || '';
-  return crypto.createHmac('sha256', key).update(`segments|${channel.id}|${channel.lastLiveAt || ''}`).digest('base64url').slice(0, 22);
+  return crypto.createHmac('sha256', key).update(`segments|${audio ? 'audio|' : ''}${channel.id}|${channel.lastLiveAt || ''}`).digest('base64url').slice(0, 22);
 }
 
-function segmentCodeMatches(channel, code) {
-  const expected = Buffer.from(segmentCode(channel));
+function segmentCodeMatches(channel, code, { audio = false } = {}) {
+  const expected = Buffer.from(segmentCode(channel, { audio }));
   const given = Buffer.from(typeof code === 'string' ? code : '');
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
@@ -299,6 +324,12 @@ function refusal(reason, account) {
       linkText: 'Back to the club site',
     });
   }
+  if (reason === 'wrong-media') {
+    return Object.assign(base, {
+      message: 'Your pass doesn\'t include this. Go back to the club site to see what it does include.',
+      linkText: 'Back to the club site',
+    });
+  }
   return Object.assign(base, { message: settings.refusalMessage, linkText: 'Get a TV pass' });
 }
 
@@ -327,6 +358,7 @@ function frameAncestorsFor(account) {
 }
 
 module.exports = {
+  makeTestToken,
   MAX_TOKEN_LIFE_S,
   isTokensMode,
   getSettings,

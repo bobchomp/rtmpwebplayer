@@ -3,6 +3,7 @@ const { readDb, writeDb } = require('../db');
 const { secretMatches } = require('../safeCompare');
 const streamSessions = require('../streamSessions');
 const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
+const { audioOn } = require('../embedSecurity');
 
 const router = express.Router();
 
@@ -141,6 +142,10 @@ router.get('/relay-targets', (req, res) => {
       lines.push(`${output.id}\t${output.ingestUrl}`);
     }
   });
+
+  // The audio player output: relay-start.sh makes a sound-only HLS stream
+  // for it (always the id 'audio', so there's only ever one).
+  if (audioOn(channel)) lines.push('audio\taudio-hls');
 
   res.type('text/plain').send(lines.join('\n'));
 });

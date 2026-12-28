@@ -83,14 +83,18 @@ function detectDeviceType(userAgent) {
 
 // Only ever touches the in-memory array - see FLUSH_INTERVAL_MS above for
 // why this deliberately doesn't write to disk itself.
-// Latest heartbeat per viewer per page ("website" embed or "public-link"),
+// Latest heartbeat per viewer per page ("website" embed, "public-link" or
+// the "audio" player),
 // kept in memory only, for the dashboard's "watching now" pills. A play row
 // is one per IP per service, so it can't say which page someone is on.
 const liveHeartbeats = new Map();
 
 // viewer: Signed Tokens only - { viewerId, matchKey, matchTitle } from the
 // viewer's token, giving one row per viewer per match.
+// The audio player's plays get their own rows (platform 'audio'), so Stats
+// can show listeners apart from viewers.
 function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = null }) {
+  const platform = source === 'audio' ? 'audio' : 'website';
   ensureLoaded();
 
   const db = readDb();
@@ -120,7 +124,8 @@ function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = nul
   // service started) rather than its latestPlayAt, so it stays matched to
   // the same service for as long as that service runs.
   // Signed Tokens: one row per viewer per match instead, wherever they watch from.
-  const existing = plays.find((p) => (viewer
+  const samePlatform = (p) => (p.platform || 'website') === platform;
+  const existing = plays.find((p) => samePlatform(p) && (viewer
     ? p.channelId === channelId && p.viewerId === viewer.viewerId && p.matchKey === viewer.matchKey
     : p.channelId === channelId && p.ip === ip && !p.viewerId && serviceKey(new Date(p.firstPlayAt)) === serviceKey(nowDate)));
 
@@ -139,7 +144,7 @@ function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = nul
     channelName: channel.name,
     title: channel.title || channel.name,
     description: channel.description || '',
-    platform: 'website',
+    platform,
     type: detectDeviceType(userAgent),
     ip,
     country: geo.country,
@@ -198,7 +203,7 @@ function listPlays({ owner, channelId, from, to } = {}) {
 // who's ever tuned in.
 function countActiveViewers(channelId) {
   const now = Date.now();
-  const counts = { website: 0, 'public-link': 0 };
+  const counts = { website: 0, 'public-link': 0, audio: 0 };
   liveHeartbeats.forEach((at, key) => {
     if (now - at >= ACTIVE_VIEWER_WINDOW_MS) {
       liveHeartbeats.delete(key);
@@ -229,7 +234,7 @@ function deletePlays(ids, owner) {
 
 // ---- Keeping IP addresses only as long as needed ----
 //
-// A website row's IP address is only really needed while the service is on
+// A website or audio row's IP address is only really needed while the service is on
 // (one row per viewer per service, and the "watching now" count). So, going
 // by when the viewer was last seen watching:
 //   - after IP_SHORTEN_DAYS it's shortened to its network: 81.2.69.142

@@ -1,8 +1,8 @@
 const express = require('express');
 
 const { readDb } = require('../db');
-const { frameAncestorsHeader, isDirectNavigation } = require('../embedSecurity');
-const { buildPlayerHtml } = require('../playerPage');
+const { frameAncestorsHeader, isDirectNavigation, asViewer } = require('../embedSecurity');
+const { buildPlayerHtml, buildAudioPlayerHtml } = require('../playerPage');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
@@ -10,13 +10,18 @@ const countryBlock = require('../countryBlock');
 
 const router = express.Router();
 
-router.get('/:channelId', (req, res) => {
+// The video player, and (/:channelId/audio) the audio player: a slim bar
+// that plays the stream's sound only. Both go through the same checks.
+router.get('/:channelId', (req, res) => servePlayer(req, res, { audio: false }));
+router.get('/:channelId/audio', (req, res) => servePlayer(req, res, { audio: true }));
+
+function servePlayer(req, res, { audio }) {
   const db = readDb();
   const channel = db.channels[req.params.channelId];
   if (!channel) return res.status(404).send('Channel not found');
 
   const isAdmin = !!(req.session && req.session.isAdmin);
-  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
   const tokensMode = signedTokens.isTokensMode(channel);
 
   // Blocked countries (the channel's Settings): refused before anything
@@ -37,12 +42,14 @@ router.get('/:channelId', (req, res) => {
     res.set('Content-Security-Policy', signedTokens.frameAncestorsFor(channel.owner));
     res.set('Cache-Control', 'no-store');
     // Opened straight in a tab rather than in the club site's iframe.
-    const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel);
+    const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel, { audio });
     if (!check.ok) {
       return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
     }
     // This device becomes the member's current one (newest device wins).
     const sid = signedTokens.startSession(channel, check.claims);
+    // No picture, so no watermarks.
+    if (audio) return res.type('html').send(buildAudioPlayerHtml(channel, { access: { token: req.query.token, sid } }));
     // Watermarks (the channel's Settings): the corner mark shows this
     // member's viewer ID, faint, in the top-right corner.
     const corner = channel.watermarkCorner
@@ -74,7 +81,7 @@ router.get('/:channelId', (req, res) => {
   // With "Your Website" switched off this is still the normal player - it
   // just never sees the stream as live (see embedHiddenFor), so it shows the
   // offline cover instead of anything that looks broken.
-  res.type('html').send(buildPlayerHtml(channel));
-});
+  res.type('html').send(audio ? buildAudioPlayerHtml(channel) : buildPlayerHtml(channel));
+}
 
 module.exports = router;

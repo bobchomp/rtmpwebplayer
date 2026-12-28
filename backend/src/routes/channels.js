@@ -11,7 +11,7 @@ const streamSessions = require('../streamSessions');
 const liveOutputs = require('../liveOutputs');
 const streamHealth = require('../streamHealth');
 const { currentAccount, ownsChannel } = require('../accounts');
-const { embedHiddenFor } = require('../embedSecurity');
+const { embedHiddenFor, asViewer } = require('../embedSecurity');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
 const youtube = require('../youtube');
@@ -298,6 +298,17 @@ router.post('/:id/outputs', requireAuth, (req, res) => {
     return res.status(400).json({ error: `Maximum of ${MAX_OUTPUTS} outputs per channel` });
   }
 
+  // The audio player: the stream's sound only, on your website. It follows
+  // Your website's HTML or Signed Tokens choice, so it's allowed with both.
+  if (req.body && req.body.type === 'audio') {
+    if (channel.outputs.some((o) => o.type === 'audio')) {
+      return res.status(400).json({ error: 'This channel already has an audio player' });
+    }
+    channel.outputs.push({ id: crypto.randomUUID(), type: 'audio', enabled: true });
+    writeDb(db);
+    return res.status(201).json(channel);
+  }
+
   if (req.body && req.body.type === 'public-link') {
     if (!users.orgFeatures(db, channel.owner).publicLink) {
       return res.status(403).json({ error: "This account doesn't include the Public Link." });
@@ -349,7 +360,7 @@ router.patch('/:id/outputs/:outputId', requireAuth, (req, res) => {
   const output = (channel.outputs || []).find((o) => o.id === req.params.outputId);
   if (!output) return res.status(404).json({ error: 'Output not found' });
 
-  if (output.type === 'public-link') {
+  if (output.type === 'public-link' || output.type === 'audio') {
     if (typeof req.body.enabled === 'boolean') output.enabled = req.body.enabled;
     writeDb(db);
     return res.json(channel);
@@ -589,12 +600,13 @@ router.get('/:id/status', (req, res) => {
   // this needs to be explicit here too.
   res.set('Cache-Control', 'no-store');
   // "Your Website" switched off: the embed player is told the channel is
-  // offline, so it shows the cover image rather than looking broken.
-  const hidden = embedHiddenFor(req, channel, ownsChannel);
-  const isOwner = ownsChannel(channel, currentAccount(req));
+  // offline, so it shows the cover image rather than looking broken. The
+  // audio player (?audio=1) goes by its own switch instead.
+  const hidden = embedHiddenFor(req, channel, ownsChannel, { audio: req.query.audio === '1' });
+  const isOwner = ownsChannel(channel, currentAccount(req)) && !asViewer(req);
   // Signed Tokens: whether this viewer may watch, and if not, why - so the
   // player can say "watching on another device" or "access has ended".
-  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel) : null;
+  const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel, { audio: req.query.audio === '1' }) : null;
   // Blocked countries: the player shows the channel's message instead.
   const countryBlocked = !isOwner && countryBlock.isBlocked(req, channel);
   res.json({

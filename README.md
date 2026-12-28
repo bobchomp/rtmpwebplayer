@@ -200,6 +200,34 @@ the video automatically. Viewers can unmute/control playback with the
 native video controls (it starts muted so autoplay isn't blocked by
 browsers).
 
+### Audio player
+
+Add an **Audio player** to a channel with **+ Add output** for a slim bar
+that plays the stream's sound only, for people who want to listen rather
+than watch. Like other outputs it has its own switch and can be deleted.
+Its code is under **Website HTML**:
+
+```html
+<iframe
+  src="https://stream.example.com/embed/<channel-id>/audio"
+  style="width:100%;height:80px;border:0;"
+  allow="autoplay *"
+  loading="lazy">
+</iframe>
+```
+
+While it's added and switched on, the RTMP server's `relay-start.sh` runs one more ffmpeg per
+live stream that takes only the sound, re-encodes it to 128 kbps AAC and
+writes a separate HLS stream to `/tmp/hls-audio/<stream key>/`, served at
+`/live/<channel-id>/audio/`. That's about 1 MB a minute per listener,
+against 30-60 MB for video. It follows the channel's Your website choice:
+open with HTML, or with Signed Tokens needing its own token: the same claims
+plus `"media": "audio"` (`/embed/<channel-id>/audio?token=...`). Video tokens
+don't open it and audio tokens don't open the video; a member allowed both
+gets two. Blocked countries apply too.
+Listeners are counted separately, as **Audio** in Stats and "listening" on
+the channel page.
+
 ### Restricting embedding to your own site(s)
 
 By default the embed is playable anywhere - anyone who copies the
@@ -559,6 +587,12 @@ already brought in stay in the stats like any other.
 For a stream only paying members should see, such as a club's TV service,
 switch a channel's **Your website** output from **HTML** to **Signed Tokens**.
 The player then only plays for people the club's own website lets in.
+
+To try it before the club site is built, use **Try a test token** under
+**Signed Tokens → Manage**: it makes a 2-hour token for viewer
+`dashboard-test` (video or audio) and opens the player right there. A player
+opened with a token is checked as a viewer, even when you're signed in, so it
+shows exactly what a member would see.
 
 How it works:
 

@@ -7,10 +7,16 @@
 # one switched off (or deleted) has its relay stopped. relay-stop.sh ends
 # this script and every relay when the encoder disconnects; the backend
 # answering 410 (the stream has ended) does the same, as a backstop.
+#
+# The audio player isn't a relay but works the same way: when the backend
+# lists the target "audio" (the channel's audio player is on), an ffmpeg
+# takes just the sound and writes an audio-only HLS stream to
+# /tmp/hls-audio/<stream key>/, which the backend serves to listeners.
 set -u
 
 STREAM_KEY="$1"
 PIDDIR=/tmp/relay-pids
+AUDIO_DIR="/tmp/hls-audio/${STREAM_KEY}"
 CHECK_EVERY=3
 mkdir -p "$PIDDIR"
 echo $$ > "${PIDDIR}/${STREAM_KEY}.supervisor"
@@ -27,9 +33,23 @@ start_relay() {
     trap 'kill "$child" 2>/dev/null; exit 0' TERM
     child=
     while :; do
-      ffmpeg -analyzeduration 15000000 -probesize 20000000 \
-        -i "rtmp://127.0.0.1/live/${STREAM_KEY}" -map 0:v -map 0:a? -c copy -f flv "$target_url" \
-        >> "${PIDDIR}/${STREAM_KEY}-${target_id}.log" 2>&1 &
+      if [ "$target_url" = "audio-hls" ]; then
+        # Sound only, re-encoded to 128 kbps AAC whatever the encoder sends,
+        # in 4-second pieces. Numbering from the clock (epoch) keeps piece
+        # names new after a restart, so players and caches never mix them up.
+        mkdir -p "$AUDIO_DIR"
+        ffmpeg -analyzeduration 15000000 -probesize 20000000 \
+          -i "rtmp://127.0.0.1/live/${STREAM_KEY}" -map 0:a -vn -c:a aac -b:a 128k -ac 2 -ar 48000 \
+          -f hls -hls_time 4 -hls_list_size 8 \
+          -hls_flags delete_segments+omit_endlist+independent_segments \
+          -hls_start_number_source epoch \
+          -hls_segment_filename "${AUDIO_DIR}/%d.ts" "${AUDIO_DIR}/index.m3u8" \
+          >> "${PIDDIR}/${STREAM_KEY}-${target_id}.log" 2>&1 &
+      else
+        ffmpeg -analyzeduration 15000000 -probesize 20000000 \
+          -i "rtmp://127.0.0.1/live/${STREAM_KEY}" -map 0:v -map 0:a? -c copy -f flv "$target_url" \
+          >> "${PIDDIR}/${STREAM_KEY}-${target_id}.log" 2>&1 &
+      fi
       child=$!
       wait "$child"
       sleep 3
@@ -43,12 +63,17 @@ stop_relay() {
   pidfile="$1"
   kill "$(cat "$pidfile")" 2>/dev/null
   rm -f "$pidfile" "${pidfile%.pid}.url"
+  # The audio player switched off: clear its stream once ffmpeg has gone.
+  case "$pidfile" in
+    *"-audio.pid") (sleep 2; rm -rf "$AUDIO_DIR") & ;;
+  esac
 }
 
 stop_all() {
   for pidfile in "${PIDDIR}/${STREAM_KEY}-"*.pid; do
     [ -e "$pidfile" ] && stop_relay "$pidfile"
   done
+  rm -rf "$AUDIO_DIR"
 }
 
 while :; do

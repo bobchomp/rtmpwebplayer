@@ -58,6 +58,7 @@ function buildServiceRows({ channelId, from, to }) {
         website: undefined,
         facebook: undefined,
         youtube: undefined,
+        audio: undefined,
       });
     }
     const bucket = buckets.get(bucketKey);
@@ -65,6 +66,8 @@ function buildServiceRows({ channelId, from, to }) {
 
     if (p.platform === 'website') {
       bucket.website = (bucket.website || 0) + 1;
+    } else if (p.platform === 'audio') {
+      bucket.audio = (bucket.audio || 0) + 1;
     } else if (p.platform === 'facebook') {
       bucket.facebook = (bucket.facebook || 0) + (Number(p.views) || 0);
     } else if (p.platform === 'youtube') {
@@ -79,7 +82,17 @@ const SERIES = [
   { key: 'website', color: '#4472C4', label: 'website' },
   { key: 'facebook', color: '#ED7D31', label: 'facebook' },
   { key: 'youtube', color: '#A5A5A5', label: 'youtube' },
+  { key: 'audio', color: '#70AD47', label: 'audio' },
 ];
+
+// The audio player's column only appears once there are listeners in the
+// period, so the sheet keeps its usual layout otherwise.
+function hasAudio(serviceRows) {
+  return serviceRows.some((r) => r.audio != null);
+}
+function seriesFor(serviceRows) {
+  return hasAudio(serviceRows) ? SERIES : SERIES.filter((s) => s.key !== 'audio');
+}
 
 // A plain hand-built stacked bar chart - only what this one export needs
 // (three stacked series, category labels along the bottom, a simple
@@ -94,7 +107,8 @@ function renderChartSvg(serviceRows) {
   const plotWidth = width - marginLeft - marginRight;
   const plotHeight = height - marginTop - marginBottom;
 
-  const totals = serviceRows.map((r) => (r.website || 0) + (r.facebook || 0) + (r.youtube || 0));
+  const series = seriesFor(serviceRows);
+  const totals = serviceRows.map((r) => (r.website || 0) + (r.facebook || 0) + (r.youtube || 0) + (r.audio || 0));
   const maxTotal = Math.max(1, ...totals);
   // Round the axis max up to a "nice" number so gridlines land on round values.
   const niceMax = Math.ceil(maxTotal / 20) * 20 || 20;
@@ -109,7 +123,7 @@ function renderChartSvg(serviceRows) {
   serviceRows.forEach((row, i) => {
     const x = marginLeft + i * barSlot + (barSlot - barWidth) / 2;
     let stackedSoFar = 0;
-    SERIES.forEach((s) => {
+    series.forEach((s) => {
       const value = row[s.key] || 0;
       if (!value) return;
       const yTop = marginTop + yScale(stackedSoFar + value);
@@ -139,7 +153,7 @@ function renderChartSvg(serviceRows) {
   }
 
   let legend = '';
-  SERIES.forEach((s, i) => {
+  series.forEach((s, i) => {
     const lx = marginLeft + i * 110;
     const ly = 12;
     legend += `<rect x="${lx}" y="${ly}" width="12" height="12" fill="${s.color}" />`;
@@ -188,8 +202,10 @@ async function buildTemplateWorkbook({ channelId, channelName }) {
     { header: 'website', key: 'website', width: 10 },
     { header: 'facebook', key: 'facebook', width: 10 },
     { header: 'youtube', key: 'youtube', width: 10 },
+  ].concat(hasAudio(serviceRows) ? [{ header: 'audio', key: 'audio', width: 10 }] : [], [
     { header: 'Total Views', key: 'total', width: 13 },
-  ];
+  ]);
+  const lastCol = hasAudio(serviceRows) ? 'E' : 'D';
 
   serviceRows.forEach((row, i) => {
     const excelRow = i + 2; // header is row 1
@@ -198,7 +214,8 @@ async function buildTemplateWorkbook({ channelId, channelName }) {
       website: row.website,
       facebook: row.facebook,
       youtube: row.youtube,
-      total: { formula: `SUM(B${excelRow}:D${excelRow})` },
+      audio: row.audio,
+      total: { formula: `SUM(B${excelRow}:${lastCol}${excelRow})` },
     });
   });
 

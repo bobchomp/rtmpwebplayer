@@ -1,7 +1,7 @@
 const express = require('express');
 const { Readable } = require('stream');
 const { readDb } = require('../db');
-const { isRefererAllowed, isDirectNavigation, embedHiddenFor } = require('../embedSecurity');
+const { isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn, asViewer } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
@@ -13,7 +13,14 @@ const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
 // stream key. This proxies to the rtmp container's internal-only HTTP port,
 // which is keyed by stream key but is never reachable from outside the
 // docker network, so the key never reaches a viewer's browser.
-router.get('/:channelId/:file', async (req, res) => {
+//
+// /:channelId/audio/:file is the audio player's sound-only stream (made by
+// the RTMP server's relay-start.sh while the audio player is switched on),
+// with the same checks.
+router.get('/:channelId/:file', (req, res) => serveHls(req, res, { audio: false }));
+router.get('/:channelId/audio/:file', (req, res) => serveHls(req, res, { audio: true }));
+
+async function serveHls(req, res, { audio }) {
   const { channelId, file } = req.params;
 
   // Never store anything from here by default - in particular the errors
@@ -22,7 +29,8 @@ router.get('/:channelId/:file', async (req, res) => {
   // video segments are marked cacheable, further down.
   res.set('Cache-Control', 'no-store');
 
-  // nginx-rtmp only ever writes index.m3u8 and numbered .ts segments here.
+  // nginx-rtmp (and the audio ffmpeg) only ever write index.m3u8 and
+  // numbered .ts segments here.
   if (!/^[A-Za-z0-9_-]+\.(m3u8|ts)$/.test(file)) return res.status(400).send('Bad request');
 
   // Stops someone bypassing the iframe entirely by hotlinking these URLs
@@ -40,23 +48,25 @@ router.get('/:channelId/:file', async (req, res) => {
   if (!channel) return res.status(404).send('Not found');
 
   const tokensMode = signedTokens.isTokensMode(channel);
-  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
   // Blocked countries: no playlist. (Video pieces stay cacheable; without a
   // playlist there's nothing to fetch them with.)
   if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');
+  // The audio player switched off: nothing, playlist or pieces.
+  if (audio && !audioOn(channel) && !isOwner) return res.status(404).send('Not found');
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
     // playlist, rather than a token (so Cloudflare can cache it).
-    if (!signedTokens.segmentCodeMatches(channel, req.query.c)) return res.status(403).send('Forbidden');
-  } else if (tokensMode && embedHiddenFor(req, channel, ownsChannel)) {
+    if (!signedTokens.segmentCodeMatches(channel, req.query.c, { audio })) return res.status(403).send('Forbidden');
+  } else if (tokensMode && embedHiddenFor(req, channel, ownsChannel, { audio })) {
     // Signed Tokens playlist without a valid token and current session.
     return res.status(403).send('Forbidden');
-  } else if (embedHiddenFor(req, channel, ownsChannel)) {
-    // "Your Website" switched off: no video for the embed player.
+  } else if (embedHiddenFor(req, channel, ownsChannel, { audio })) {
+    // "Your Website" (or the audio player) switched off: nothing to play.
     return res.status(404).send('Not found');
   }
 
-  const target = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}/${file}`;
+  const target = `${HLS_INTERNAL_URL}/${audio ? 'hls-audio' : 'hls'}/${channel.streamKey}/${file}`;
 
   let upstream;
   try {
@@ -95,7 +105,7 @@ router.get('/:channelId/:file', async (req, res) => {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return line;
         const tagged = token ? trimmed + '?s=' + token : trimmed;
-        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel) : tagged;
+        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel, { audio }) : tagged;
       })
       .join('\n');
     return res.send(rewritten);
@@ -119,6 +129,6 @@ router.get('/:channelId/:file', async (req, res) => {
     res.end();
   });
   upstreamStream.pipe(res);
-});
+}
 
 module.exports = router;
