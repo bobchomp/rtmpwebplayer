@@ -116,7 +116,8 @@ function clientIp(req) {
 // own live preview loads this exact same player - without this, checking on
 // your own stream would count as a viewer and pollute the Stats history.
 router.post('/track', (req, res) => {
-  const isAdmin = !!(req.session && req.session.isAdmin);
+  // Signed-in views aren't counted, except a test token's (see asViewer).
+  const isAdmin = !!(req.session && req.session.isAdmin) && !require('../embedSecurity').asViewer(req);
   const channelId = req.body && req.body.channelId;
   if (!isAdmin && typeof channelId === 'string' && channelId) {
     // Signed Tokens: only a viewer with a valid token and the current

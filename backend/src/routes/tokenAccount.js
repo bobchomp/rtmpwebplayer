@@ -7,6 +7,7 @@ const { readDb } = require('../db');
 const { requireAuth } = require('../authMiddleware');
 const { currentAccount } = require('../accounts');
 const plays = require('../plays');
+const { audioOn } = require('../embedSecurity');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -56,6 +57,20 @@ router.delete('/secret', (req, res) => {
   const result = signedTokens.deleteSecret(currentAccount(req));
   if (result.error) return res.status(409).json({ error: result.error });
   res.status(204).end();
+});
+
+// Try a test token: a token for member "dashboard-test" (see signedTokens.js)
+// to try a Signed Tokens channel's player from the dashboard.
+router.post('/test-token', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const channel = readDb().channels[req.body && req.body.channelId];
+  if (!channel || channel.owner !== currentAccount(req) || !signedTokens.isTokensMode(channel)) {
+    return res.status(404).json({ error: 'Channel not found' });
+  }
+  const media = req.body.media === 'audio' ? 'audio' : 'video';
+  const token = signedTokens.makeTestToken(channel, media);
+  if (!token) return res.status(409).json({ error: 'Create a signing secret first.' });
+  res.json({ token, media, isLive: !!channel.isLive, audioOn: audioOn(channel) });
 });
 
 // Find the viewer: everyone who watched a channel in a date range, with

@@ -306,6 +306,35 @@
       </div>
     </section>
 
+    <section class="panel tokens-panel">
+      <h3>Try a test token</h3>
+      <p class="hint">Try a channel's player as a member would, without the club site. The token lasts 2 hours and counts in Stats as viewer <b>dashboard-test</b>. Open it on two devices to try one device at a time.</p>
+      <div class="tokens-settings">
+        <div class="find-row">
+          <label>Channel
+            <select id="test-token-channel"></select>
+          </label>
+          <label>Token for
+            <select id="test-token-media"><option value="video">Video</option><option value="audio">Audio</option></select>
+          </label>
+          <label>Open in
+            <select id="test-token-player"><option value="video">Video player</option><option value="audio">Audio player</option></select>
+          </label>
+        </div>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="test-token-status"></span>
+          <button type="button" id="test-token-btn">Try it</button>
+        </div>
+        <div class="hidden" id="test-token-result">
+          <div class="test-token-frame" id="test-token-frame"></div>
+          <div class="copy-row">
+            <input type="text" class="embed-code" id="test-token-value" readonly aria-label="Test token">
+            <button type="button" class="copy-btn" data-target="test-token-value">Copy token</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <p class="hint tokens-docs-pointer">Instructions for the club site's developer are under <b>Signed Tokens → Documentation</b>.</p>
   </div>
 

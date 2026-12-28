@@ -588,6 +588,12 @@ For a stream only paying members should see, such as a club's TV service,
 switch a channel's **Your website** output from **HTML** to **Signed Tokens**.
 The player then only plays for people the club's own website lets in.
 
+To try it before the club site is built, use **Try a test token** under
+**Signed Tokens → Manage**: it makes a 2-hour token for viewer
+`dashboard-test` (video or audio) and opens the player right there. A player
+opened with a token is checked as a viewer, even when you're signed in, so it
+shows exactly what a member would see.
+
 How it works:
 
 - The club site's server checks a member has paid, then signs a short

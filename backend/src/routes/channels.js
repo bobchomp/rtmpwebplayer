@@ -11,7 +11,7 @@ const streamSessions = require('../streamSessions');
 const liveOutputs = require('../liveOutputs');
 const streamHealth = require('../streamHealth');
 const { currentAccount, ownsChannel } = require('../accounts');
-const { embedHiddenFor } = require('../embedSecurity');
+const { embedHiddenFor, asViewer } = require('../embedSecurity');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
 const youtube = require('../youtube');
@@ -603,7 +603,7 @@ router.get('/:id/status', (req, res) => {
   // offline, so it shows the cover image rather than looking broken. The
   // audio player (?audio=1) goes by its own switch instead.
   const hidden = embedHiddenFor(req, channel, ownsChannel, { audio: req.query.audio === '1' });
-  const isOwner = ownsChannel(channel, currentAccount(req));
+  const isOwner = ownsChannel(channel, currentAccount(req)) && !asViewer(req);
   // Signed Tokens: whether this viewer may watch, and if not, why - so the
   // player can say "watching on another device" or "access has ended".
   const tokenAccess = channel.websiteMode === 'tokens' && !isOwner ? signedTokens.viewerAccess(req, channel, { audio: req.query.audio === '1' }) : null;

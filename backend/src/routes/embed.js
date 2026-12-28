@@ -1,7 +1,7 @@
 const express = require('express');
 
 const { readDb } = require('../db');
-const { frameAncestorsHeader, isDirectNavigation } = require('../embedSecurity');
+const { frameAncestorsHeader, isDirectNavigation, asViewer } = require('../embedSecurity');
 const { buildPlayerHtml, buildAudioPlayerHtml } = require('../playerPage');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
@@ -21,7 +21,7 @@ function servePlayer(req, res, { audio }) {
   if (!channel) return res.status(404).send('Channel not found');
 
   const isAdmin = !!(req.session && req.session.isAdmin);
-  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
   const tokensMode = signedTokens.isTokensMode(channel);
 
   // Blocked countries (the channel's Settings): refused before anything

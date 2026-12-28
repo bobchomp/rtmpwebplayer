@@ -94,8 +94,15 @@ function audioOn(channel) {
   return (channel.outputs || []).some((o) => o.type === 'audio' && o.enabled !== false);
 }
 
+// A request carrying a Signed Tokens token is checked as a viewer, even from
+// the channel's signed-in owner: that's how the dashboard's "Try a test
+// token" shows exactly what a member sees.
+function asViewer(req) {
+  return typeof (req.query && req.query.token) === 'string' && req.query.token !== '';
+}
+
 function embedHiddenFor(req, channel, ownsChannel, { audio = false } = {}) {
-  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
   if (audio && !audioOn(channel) && !isOwner) return true;
   if (channel.websiteMode === 'tokens') {
     if (isOwner) return false;
@@ -105,4 +112,4 @@ function embedHiddenFor(req, channel, ownsChannel, { audio = false } = {}) {
   return channel.embedEnabled === false && requestedByEmbed(req) && !isOwner;
 }
 
-module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn };
+module.exports = { frameAncestorsHeader, isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn, asViewer };

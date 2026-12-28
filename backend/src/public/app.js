@@ -2348,6 +2348,36 @@
     return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
+  var testTokenChannel = document.getElementById('test-token-channel');
+  var testTokenBtn = document.getElementById('test-token-btn');
+  var testTokenStatus = document.getElementById('test-token-status');
+  testTokenBtn.addEventListener('click', function () {
+    var player = document.getElementById('test-token-player').value;
+    testTokenBtn.disabled = true;
+    api('/api/account/signed-tokens/test-token', {
+      method: 'POST',
+      body: JSON.stringify({ channelId: testTokenChannel.value, media: document.getElementById('test-token-media').value }),
+    }).then(function (data) {
+      var frame = document.createElement('iframe');
+      frame.className = player;
+      frame.allow = 'autoplay *; fullscreen *';
+      frame.allowFullscreen = true;
+      frame.title = 'Test player';
+      frame.src = embedOrigin() + '/embed/' + encodeURIComponent(testTokenChannel.value) + (player === 'audio' ? '/audio' : '') + '?token=' + data.token;
+      var box = document.getElementById('test-token-frame');
+      box.innerHTML = '';
+      box.appendChild(frame);
+      document.getElementById('test-token-value').value = data.token;
+      document.getElementById('test-token-result').classList.remove('hidden');
+      var notes = [];
+      if (data.media !== player) notes.push('This token is for the ' + data.media + ', so the ' + player + ' player should refuse it.');
+      if (player === 'audio' && !data.audioOn) notes.push('This channel has no Audio player output switched on, so the bar says Not live.');
+      if (!data.isLive) notes.push('The channel isn\'t live, so the player waits for it.');
+      testTokenStatus.textContent = notes.join(' ');
+    }).catch(function (err) { showAlert(err.message); })
+      .then(function () { testTokenBtn.disabled = false; });
+  });
+
   function loadTokensPage() {
     return api('/api/account/signed-tokens').then(function (data) {
       tokensChannelList.innerHTML = '';
@@ -2400,6 +2430,20 @@
       tokensSecretLive.textContent = data.liveChannel
         ? data.liveChannel.name + ' is ' + (data.liveChannel.isLive ? 'live' : 'starting') + ', so the secret can\'t be deleted until it has finished.'
         : '';
+
+      // Try a test token: the channel list.
+      var previousTest = testTokenChannel.value;
+      testTokenChannel.innerHTML = '';
+      data.channels.forEach(function (c) {
+        var o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.name;
+        testTokenChannel.appendChild(o);
+      });
+      if (previousTest) testTokenChannel.value = previousTest;
+      testTokenBtn.disabled = !data.channels.length || !s.hasSecret;
+      testTokenStatus.textContent = !data.channels.length ? 'No Signed Tokens channels yet.'
+        : !s.hasSecret ? 'Create a signing secret first.' : '';
 
       tokensDomainsInput.value = s.domains.join(', ');
       document.getElementById('tokens-domains-warning').classList.toggle('hidden', s.domains.length > 0);

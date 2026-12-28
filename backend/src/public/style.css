@@ -712,6 +712,9 @@ a.secondary.last-stream-stats-link:hover { background: var(--border); }
 
 /* Signed Tokens -> Find the viewer */
 .find-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.test-token-frame iframe { display: block; width: 100%; border: 0; border-radius: 10px; background: #0E0F11; margin: 4px 0 12px; }
+.test-token-frame iframe.video { aspect-ratio: 16 / 9; }
+.test-token-frame iframe.audio { height: 80px; background: transparent; }
 .find-row label { flex: 1 1 160px; }
 .find-drop { position: relative; display: block; border: 1.5px dashed #CFCAC0; border-radius: var(--radius-sm); padding: 22px 16px; text-align: center; color: #5F5C55; cursor: pointer; font-size: 14px; line-height: 1.5; }
 .find-drop:hover, .find-drop.dragging { border-color: #8A8780; background: rgba(0, 0, 0, .02); }

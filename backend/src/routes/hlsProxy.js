@@ -1,7 +1,7 @@
 const express = require('express');
 const { Readable } = require('stream');
 const { readDb } = require('../db');
-const { isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn } = require('../embedSecurity');
+const { isRefererAllowed, isDirectNavigation, embedHiddenFor, audioOn, asViewer } = require('../embedSecurity');
 const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
@@ -48,7 +48,7 @@ async function serveHls(req, res, { audio }) {
   if (!channel) return res.status(404).send('Not found');
 
   const tokensMode = signedTokens.isTokensMode(channel);
-  const isOwner = ownsChannel(channel, req.session && req.session.account);
+  const isOwner = ownsChannel(channel, req.session && req.session.account) && !asViewer(req);
   // Blocked countries: no playlist. (Video pieces stay cacheable; without a
   // playlist there's nothing to fetch them with.)
   if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');

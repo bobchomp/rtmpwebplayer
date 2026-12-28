@@ -201,6 +201,24 @@ function verifyToken(token, channel, { audio = false } = {}) {
   return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null, media: media || 'video' } };
 }
 
+// ---- Test tokens ----
+//
+// The dashboard's "Try a test token": a 2-hour token for member
+// "dashboard-test", signed with the current secret, so the owner can try the
+// player as a member would without the club site.
+const TEST_VIEWER = 'dashboard-test';
+
+function makeTestToken(channel, media) {
+  const settings = rawSettings(readDb(), channel.owner);
+  if (!settings.secret) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const claims = { sub: TEST_VIEWER, ch: channel.id, iat: now, exp: now + 2 * 60 * 60, match: 'Dashboard test' };
+  if (media === 'audio') claims.media = 'audio';
+  const signed = `${part({ alg: 'HS256', typ: 'JWT' })}.${part(claims)}`;
+  return `${signed}.${crypto.createHmac('sha256', settings.secret).update(signed).digest('base64url')}`;
+}
+
 // ---- Sessions: newest device wins ----
 //
 // Each time the player opens with a valid token (or its "Watch here instead"
@@ -340,6 +358,7 @@ function frameAncestorsFor(account) {
 }
 
 module.exports = {
+  makeTestToken,
   MAX_TOKEN_LIFE_S,
   isTokensMode,
   getSettings,
