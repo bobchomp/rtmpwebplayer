@@ -462,11 +462,7 @@
   // ===================== Channel detail view =====================
 
   var detailName = document.getElementById('detail-name');
-  var detailNameInput = document.getElementById('detail-name-input');
-  var detailRenameBtn = document.getElementById('detail-rename-btn');
-  var detailSaveNameBtn = document.getElementById('detail-save-name-btn');
-  var detailCancelNameBtn = document.getElementById('detail-cancel-name-btn');
-  var detailDeleteBtn = document.getElementById('detail-delete-btn');
+  var settingsChannelName = document.getElementById('settings-channel-name');
 
   var detailOfflineBadge = document.getElementById('detail-offline-badge');
   var detailWebsiteViewers = document.getElementById('detail-website-viewers');
@@ -1729,8 +1725,7 @@
   }
 
   function renderChannelDetail(channel) {
-    var isEditingName = detailNameInput.classList.contains('hidden') === false;
-    if (!isEditingName) detailName.textContent = channel.name;
+    detailName.textContent = channel.name;
     document.title = channel.name + ' · RTMP Web Player';
 
     var rtmpUrl = 'rtmp://' + config.rtmpHost + ':' + config.rtmpPort + '/live';
@@ -1931,45 +1926,7 @@
       uploadThumbFromPopup(e.target.files[0]);
     });
 
-    detailRenameBtn.addEventListener('click', function () {
-      detailNameInput.value = detailName.textContent;
-      detailName.classList.add('hidden');
-      detailRenameBtn.classList.add('hidden');
-      detailDeleteBtn.classList.add('hidden');
-      detailNameInput.classList.remove('hidden');
-      detailSaveNameBtn.classList.remove('hidden');
-      detailCancelNameBtn.classList.remove('hidden');
-      detailNameInput.focus();
-      detailNameInput.select();
-    });
-
-    function exitNameEdit() {
-      detailName.classList.remove('hidden');
-      detailRenameBtn.classList.remove('hidden');
-      detailDeleteBtn.classList.remove('hidden');
-      detailNameInput.classList.add('hidden');
-      detailSaveNameBtn.classList.add('hidden');
-      detailCancelNameBtn.classList.add('hidden');
-    }
-    detailCancelNameBtn.addEventListener('click', exitNameEdit);
-
-    function saveName() {
-      var newName = detailNameInput.value.trim();
-      if (!newName) return;
-      api('/api/channels/' + currentChannelId, { method: 'PATCH', body: JSON.stringify({ name: newName }) })
-        .then(function () {
-          exitNameEdit();
-          return refreshChannelDetail();
-        })
-        .catch(function (err) { showAlert(err.message); });
-    }
-    detailSaveNameBtn.addEventListener('click', saveName);
-    detailNameInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') saveName();
-      if (e.key === 'Escape') exitNameEdit();
-    });
-
-    detailDeleteBtn.addEventListener('click', function () {
+    document.getElementById('settings-delete-channel-btn').addEventListener('click', function () {
       confirmDialog({
         title: 'Delete "' + detailName.textContent + '"?',
         message: 'The channel, its outputs and its settings are deleted. This can\'t be undone.',
@@ -1977,7 +1934,10 @@
       }).then(function (ok) {
         if (!ok) return;
         api('/api/channels/' + currentChannelId, { method: 'DELETE' })
-          .then(function () { window.location.hash = '#/'; })
+          .then(function () {
+            channelSettingsBackdrop.classList.add('hidden');
+            window.location.hash = '#/';
+          })
           .catch(function (err) { showAlert(err.message); });
       });
     });
@@ -2057,7 +2017,15 @@
       renderCountryChips();
     });
     document.getElementById('channel-settings-save-btn').addEventListener('click', function () {
-      api('/api/channels/' + currentChannelId + '/settings', {
+      var newName = settingsChannelName.value.trim();
+      if (!newName) {
+        showAlert('The channel needs a name.');
+        return;
+      }
+      var renamed = newName !== detailName.textContent
+        ? api('/api/channels/' + currentChannelId, { method: 'PATCH', body: JSON.stringify({ name: newName }) })
+        : Promise.resolve();
+      renamed.then(function () { return api('/api/channels/' + currentChannelId + '/settings', {
         method: 'PATCH',
         body: JSON.stringify({
           blockedCountries: settingsCountries,
@@ -2068,7 +2036,7 @@
           promptTitles: settingsPromptTitles.checked,
           promptThumbnail: settingsPromptThumbnail.checked,
         }),
-      })
+      }); })
         .then(function () {
           channelSettingsBackdrop.classList.add('hidden');
           return refreshChannelDetail();
@@ -2308,6 +2276,7 @@
 
   function openChannelSettings() {
     var c = currentChannelData || {};
+    settingsChannelName.value = c.name || detailName.textContent;
     settingsCountries = (c.blockedCountries || []).slice();
     renderCountryChips();
     settingsCountryMessage.value = c.countryMessage || 'This stream isn\'t available in your country.';

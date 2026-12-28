@@ -848,3 +848,4 @@ a.button-link:hover { background: var(--border); }
 .viewing-match .stats-table tbody tr:last-child td { border-bottom: 0; }
 .viewing-delete-row { margin-top: 18px; }
 #viewing-keep { max-width: 220px; }
+#settings-delete-channel-btn { width: auto; align-self: flex-start; }

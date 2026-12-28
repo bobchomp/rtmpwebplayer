@@ -22,12 +22,7 @@
       <span class="wordmark-text">RTMP <b>Web Player</b></span>
     </h1>
     <div class="detail-header-actions header-channel-actions hidden" id="header-channel-actions">
-      <button class="secondary" id="detail-rename-btn">Rename</button>
       <span class="channel-name" id="detail-name"></span>
-      <input type="text" class="channel-name-input hidden" id="detail-name-input" maxlength="100">
-      <button class="hidden" id="detail-save-name-btn">Save</button>
-      <button class="secondary hidden" id="detail-cancel-name-btn">Cancel</button>
-      <button class="secondary danger" id="detail-delete-btn">Delete channel</button>
     </div>
     <div class="header-actions">
       <!-- status-link:start -->
@@ -130,7 +125,7 @@
         <li class="step step-left">
           <div class="step-content">
             <h3>Rename or delete a channel</h3>
-            <p>Both buttons are at the top of the channel's page. Deleting a channel can't be undone: its stream key stops working and all its outputs go with it.</p>
+            <p>Both are in the channel's <b>Settings</b>, next to Outputs. Deleting a channel can't be undone: its stream key stops working and all its outputs go with it.</p>
           </div>
           <span class="step-num">8</span>
           <div class="step-spacer" aria-hidden="true"></div>
@@ -1295,12 +1290,18 @@ function viewingRecords($memberId, $matchId = null) {
     <h3>Channel settings</h3>
 
     <section class="settings-section">
+      <h4>Channel name</h4>
+      <p class="hint">Only shown to you and your team, on this dashboard.</p>
+      <input type="text" id="settings-channel-name" maxlength="100" aria-label="Channel name">
+    </section>
+
+    <section class="settings-section">
       <h4>When you open this channel</h4>
       <p class="hint">Questions asked when you open this channel's page, at most once every 2 hours.</p>
       <div class="output-row">
         <div class="output-info">
           <span class="output-name">Ask for the titles</span>
-          <span class="hint">The sermon title and minister for this stream.</span>
+          <span class="hint">The title and description for this stream.</span>
         </div>
         <label class="switch">
           <input type="checkbox" id="settings-prompt-titles" aria-label="Ask for the titles">
@@ -1360,6 +1361,12 @@ function viewingRecords($memberId, $matchId = null) {
       </div>
     </section>
 
+    <section class="settings-section">
+      <h4>Delete this channel</h4>
+      <p class="hint">Its stream key stops working, and its outputs, thumbnails and settings go with it. This can't be undone.</p>
+      <button type="button" class="secondary danger" id="settings-delete-channel-btn">Delete channel</button>
+    </section>
+
     <div class="modal-actions">
       <button class="secondary" id="channel-settings-cancel-btn">Cancel</button>
       <button id="channel-settings-save-btn">Save</button>
@@ -1371,10 +1378,10 @@ function viewingRecords($memberId, $matchId = null) {
   <div class="modal-box">
     <h3 id="metadata-modal-heading">Title &amp; description</h3>
     <p class="hint" id="metadata-modal-hint">Shown under the player on your website and Public Link, used in link previews, and sent to YouTube and Facebook.</p>
-    <label>Sermon title
+    <label>Title
       <input type="text" id="metadata-title-input" maxlength="100" placeholder="'Jesus' Unique Commitment'">
     </label>
-    <label>Minister
+    <label>Description
       <textarea class="prose-textarea" id="metadata-description-input" maxlength="300" rows="3" placeholder="Rev Alasdair Macleod"></textarea>
     </label>
     <div class="modal-actions">
