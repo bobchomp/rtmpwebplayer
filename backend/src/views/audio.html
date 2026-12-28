@@ -41,14 +41,19 @@
   #mute:hover { background: rgba(255,255,255,.1); }
   #mute svg { width: 20px; height: 20px; }
   #slider { width: 84px; accent-color: #fff; }
-  #message { display: none; flex: 1; min-width: 0; font-size: 14px; }
+  #message { display: none; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 0 4px; }
+  #message-text { font-size: 15px; font-weight: 600; line-height: 1.3; }
   #message a, #message button {
-    margin-left: 10px; font: 600 13px/1 inherit; padding: 7px 12px; border-radius: 7px; border: 0;
+    flex: none; font: 600 14px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 10px 16px; border-radius: 8px; border: 0;
     background: #fff; color: #16181c; cursor: pointer; text-decoration: none; white-space: nowrap;
   }
+  #message a:hover, #message button:hover { background: #e6e8ec; }
+  #message button:disabled { opacity: .6; cursor: default; }
   #message [hidden] { display: none; }
   #bar.stopped #play, #bar.stopped #info, #bar.stopped #status, #bar.stopped #volume { display: none; }
-  #bar.stopped #message { display: block; }
+  #bar.stopped #message { display: flex; }
+  @media (max-width: 560px) { #message-text { font-size: 13px; } #message a, #message button { padding: 8px 12px; font-size: 13px; } }
   @media (max-width: 460px) { #slider { display: none; } #elapsed { display: none; } #bar { gap: 10px; } }
 </style>
 </head>
@@ -310,7 +315,7 @@
     stopHeartbeat();
     var otherDevice = reason === 'other-device';
     messageText.textContent = otherDevice
-      ? 'Now playing on another device signed in to your account, so it has stopped here.'
+      ? 'Now playing on another device on your account, so it\'s stopped here.'
       : reason === 'country'
         ? (countryMessage || 'This stream isn\'t available in your country.')
         : 'Your access to this stream has ended.';
