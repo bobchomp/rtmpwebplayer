@@ -1,46 +1,45 @@
-# The dev/staging deployment - a fully separate docker-compose project from
-# production (its own folder, its own checkout of the `dev` branch, its own
-# .env, its own data volumes - nothing shared except the caddy-shared
-# network below, which lets the *production* Caddy instance reach this
-# stack's dev-backend to serve dev.stream.rossmackenzie.co.uk). See
-# README's "Dev/staging deployment" for the full setup.
+# Every service below carries a mem_limit - a hard per-container ceiling
+# enforced by the kernel (a cgroup limit, the same mechanism Docker always
+# uses, just actually set instead of left unlimited). Without one, a single
+# runaway/leaking process can consume the *entire* host's RAM before
+# anything else gets a say - which is exactly what happened once already:
+# the droplet locked up so hard even SSH couldn't get in, and only a hard
+# power cycle recovered it. With a limit, the same runaway process gets
+# OOM-killed and restarted (restart: unless-stopped brings it straight
+# back) instead of starving the whole box - every other container, and the
+# host itself, keeps running.
 #
-# Same per-service mem_limit reasoning as production's docker-compose.yml -
-# budgeted against this droplet's total RAM alongside the production stack,
-# which is still running on the same box.
+# Budgeted against this droplet's ~1.9GB total RAM (see `docker stats`),
+# leaving real headroom (~300-400MB) unclaimed for the OS/kernel/Docker
+# daemon itself even if every service maxed out its limit at once - that
+# headroom is exactly what was missing during the original incident. Raise
+# individual limits if a service is genuinely being OOM-killed doing real
+# work, rather than raising them preemptively.
 services:
-  dev-rtmp:
+  rtmp:
     build: ./rtmp
-    # Without these Compose prefixes the folder name too, giving the
-    # redundant "rtmpwebplayer-dev-dev-rtmp(-1)".
-    image: dev-rtmp
-    container_name: dev-rtmp
     restart: unless-stopped
-    mem_limit: 150m
+    mem_limit: 400m
     ports:
-      - "1936:1935" # separate from production's 1935 - point a *second* OBS profile here
+      - "1935:1935" # RTMP ingest - point OBS here
     environment:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET}
     volumes:
-      - dev_hls_data:/tmp/hls
+      - hls_data:/tmp/hls
     networks:
       - internal
 
-  dev-backend:
+  backend:
     build: ./backend
-    image: dev-backend
-    container_name: dev-backend
     restart: unless-stopped
-    mem_limit: 200m
+    mem_limit: 700m
+    ports:
+      # Loopback only: reachable from the machine itself for local testing,
+      # never from the internet. Public traffic goes through Caddy (HTTPS)
+      # over the internal network. Docker's published ports bypass ufw, so
+      # binding here is the only reliable way to keep this closed.
+      - "127.0.0.1:4000:4000"
     environment:
-      IS_DEV_SITE: "true"
-      # Locks the whole dev site behind this PIN (see backend/src/devPin.js).
-      # Leave unset to leave the site open.
-      DEV_SITE_PIN: ${DEV_SITE_PIN:-}
-      # Reuses the same Auth0 application/tenant as production (same person
-      # logs into both) - just needs this domain's own callback URL added
-      # to that application's Allowed Callback URLs list in the Auth0
-      # dashboard, since the domain differs from production's.
       AUTH0_DOMAIN: ${AUTH0_DOMAIN}
       AUTH0_CLIENT_ID: ${AUTH0_CLIENT_ID}
       AUTH0_CLIENT_SECRET: ${AUTH0_CLIENT_SECRET}
@@ -73,29 +72,43 @@ services:
       ALERT_EMAIL: ${ALERT_EMAIL:-}
       PUBLIC_HOST: ${PUBLIC_HOST}
       RTMP_PUBLIC_HOST: ${RTMP_PUBLIC_HOST:-}
-      RTMP_PORT: "1936"
-      HLS_INTERNAL_URL: "http://dev-rtmp:8080"
+      RTMP_PORT: "1935"
+      HLS_INTERNAL_URL: "http://rtmp:8080"
       PORT: "4000"
       ALLOWED_EMBED_DOMAINS: ${ALLOWED_EMBED_DOMAINS:-}
       GEOIP_LICENSE_KEY: ${GEOIP_LICENSE_KEY:-}
       LIVE_DELAY_MS: ${LIVE_DELAY_MS:-}
     volumes:
-      - dev_backend_data:/app/data
-      - dev_backend_uploads:/app/uploads
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
     depends_on:
-      - dev-rtmp
+      - rtmp
     networks:
-      internal:
-        # rtmp/nginx.conf.template hardcodes its webhooks to http://backend:4000.
-        # Aliased on this project's own internal network only - never on
-        # caddy-shared, where "backend" would be ambiguous for Caddy, which
-        # also sees production's backend by that name.
-        aliases:
-          - backend
-      # So production's Caddy (a completely separate compose project) can
-      # still reach this container by name - see docker-compose.yml's own
-      # caddy service and caddy/Caddyfile in the production folder.
-      caddy-shared: {}
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 150m
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    networks:
+      - internal
+      # The dev site is a separate docker-compose project entirely (its own
+      # folder, its own `dev` branch checkout - see README's "Dev/staging
+      # deployment") - this is the one network bridging the two, so Caddy
+      # can still reach dev-backend by name for dev.stream.rossmackenzie.co.uk
+      # (see caddy/Caddyfile) without the two stacks sharing anything else.
+      - caddy-shared
 
 networks:
   internal:
@@ -103,6 +116,8 @@ networks:
     external: true
 
 volumes:
-  dev_hls_data:
-  dev_backend_data:
-  dev_backend_uploads:
+  hls_data:
+  backend_data:
+  backend_uploads:
+  caddy_data:
+  caddy_config:
