@@ -47,7 +47,7 @@ function servePlayer(req, res, { audio }) {
       return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
     }
     // This device becomes the member's current one (newest device wins).
-    const sid = signedTokens.startSession(channel, check.claims);
+    const sid = signedTokens.startSession(channel, check.claims, { media: audio ? 'audio' : 'video', userAgent: req.headers['user-agent'] });
     // No picture, so no watermarks.
     if (audio) return res.type('html').send(buildAudioPlayerHtml(channel, { access: { token: req.query.token, sid } }));
     // Watermarks (the channel's Settings): the corner mark shows this

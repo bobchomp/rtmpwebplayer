@@ -5,6 +5,7 @@ const streamSessions = require('../streamSessions');
 const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
 const { audioOn } = require('../embedSecurity');
 
+const viewing = require('../viewing');
 const router = express.Router();
 
 // These webhooks are only ever called by the rtmp container over the
@@ -80,6 +81,7 @@ router.post('/on_publish', (req, res) => {
       freshChannel.lastLiveAt = new Date().toISOString();
       writeDb(freshDb);
       streamSessions.start(channel.id);
+      viewing.broadcastStarted(freshChannel);
     } catch (err) {
       console.error(`Failed to flip channel ${channel.id} live:`, err.message);
     }
@@ -103,6 +105,7 @@ router.post('/on_publish_done', (req, res) => {
     writeDb(db);
     try {
       streamSessions.end(channel.id);
+      viewing.broadcastEnded(channel.id);
     } catch (err) {
       console.error(`Failed to end the stream session for ${channel.id}:`, err.message);
     }

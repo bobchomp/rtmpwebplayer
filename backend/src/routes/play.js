@@ -14,7 +14,7 @@ router.post('/session', (req, res) => {
   if (!channel || !signedTokens.isTokensMode(channel)) return res.status(404).json({ error: 'Not found' });
   const check = signedTokens.verifyToken(token, channel, { audio: audio === true });
   if (!check.ok) return res.status(403).json({ error: check.reason });
-  res.json({ sid: signedTokens.startSession(channel, check.claims) });
+  res.json({ sid: signedTokens.startSession(channel, check.claims, { media: audio === true ? 'audio' : 'video', userAgent: req.headers['user-agent'] }) });
 });
 
 module.exports = router;

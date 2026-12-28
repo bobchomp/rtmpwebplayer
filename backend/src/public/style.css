@@ -838,3 +838,14 @@ a.button-link:hover { background: var(--border); }
 .announcement-form .output-info { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .announcement-form input[type="date"] { max-width: 220px; }
 .embed-code-heading { margin: 18px 0 2px; font: 600 15px/1.3 var(--font-display); }
+
+/* Signed Tokens: viewing records */
+.viewing-match { margin-top: 18px; }
+.viewing-match h4 { margin: 0 0 4px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.viewing-match-id { font-weight: 400; font-size: 12.5px; }
+.viewing-match .hint { margin: 0 0 8px; }
+.viewing-match .stats-table-scroll { border: 1px solid var(--border); border-radius: 8px; }
+.viewing-match .stats-table tbody tr:last-child td { border-bottom: 0; }
+.viewing-delete-row { margin-top: 18px; }
+#viewing-keep { max-width: 220px; }
+#settings-delete-channel-btn { width: auto; align-self: flex-start; }

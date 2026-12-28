@@ -6,6 +6,7 @@ const { ownsChannel } = require('../accounts');
 const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
 
+const viewing = require('../viewing');
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
 
@@ -64,6 +65,14 @@ async function serveHls(req, res, { audio }) {
   } else if (embedHiddenFor(req, channel, ownsChannel, { audio })) {
     // "Your Website" (or the audio player) switched off: nothing to play.
     return res.status(404).send('Not found');
+  }
+
+  // Signed Tokens: viewing records' cross-check - the server saw this
+  // session fetch the stream.
+  if (tokensMode && !isOwner && file.endsWith('.m3u8')) {
+    try {
+      viewing.serverSeen(req.query.sid);
+    } catch (err) { /* recording never gets in the way */ }
   }
 
   const target = `${HLS_INTERNAL_URL}/${audio ? 'hls-audio' : 'hls'}/${channel.streamKey}/${file}`;

@@ -53,6 +53,8 @@ function getSettings(account) {
     domains: s.domains || [],
     siteUrl: s.siteUrl || '',
     refusalMessage: s.refusalMessage || DEFAULT_REFUSAL_MESSAGE,
+    // How long viewing records are kept (see viewing.js).
+    viewingKeepMonths: [6, 12, 24, 36].includes(s.viewingKeepMonths) ? s.viewingKeepMonths : 24,
   };
 }
 
@@ -79,6 +81,11 @@ function saveSettings(account, input) {
   }
   if (input.refusalMessage !== undefined) {
     next.refusalMessage = String(input.refusalMessage).trim().slice(0, 500) || DEFAULT_REFUSAL_MESSAGE;
+  }
+  if (input.viewingKeepMonths !== undefined) {
+    const months = Number(input.viewingKeepMonths);
+    if (![6, 12, 24, 36].includes(months)) errors.push('Keep viewing records for 6, 12, 24 or 36 months.');
+    else next.viewingKeepMonths = months;
   }
   if (errors.length) return { errors, settings: getSettings(account) };
 
@@ -183,13 +190,17 @@ function verifyToken(token, channel, { audio = false } = {}) {
 
   const claims = decodePart(parts[1]);
   if (!claims || typeof claims !== 'object') return { ok: false, reason: 'invalid' };
-  const { sub, ch, iat, exp, match, media } = claims;
+  // A stats token (see verifyStatsToken) never opens the player.
+  if (claims.scope !== undefined) return { ok: false, reason: 'invalid' };
+  const { sub, ch, iat, exp, match, media, match_id: matchId } = claims;
   if (typeof sub !== 'string' || !sub.trim() || sub.length > 100) return { ok: false, reason: 'invalid' };
   // iat is optional: some libraries only add it when asked. Without it, the
   // 12-hour limit counts from now instead.
   if (!Number.isFinite(exp) || (iat !== undefined && !Number.isFinite(iat))) return { ok: false, reason: 'invalid' };
   if (match !== undefined && (typeof match !== 'string' || match.length > 200)) return { ok: false, reason: 'invalid' };
   if (media !== undefined && media !== 'video' && media !== 'audio') return { ok: false, reason: 'invalid' };
+  // match_id: the club site's own ID for the match, which never changes.
+  if (matchId !== undefined && (typeof matchId !== 'string' || !matchId.trim() || matchId.length > 100)) return { ok: false, reason: 'invalid' };
   if (ch !== channel.id) return { ok: false, reason: 'wrong-channel' };
 
   const now = Date.now() / 1000;
@@ -198,7 +209,60 @@ function verifyToken(token, channel, { audio = false } = {}) {
   if (exp <= now - CLOCK_LEEWAY_S) return { ok: false, reason: 'expired' };
   if ((media || 'video') !== (audio ? 'audio' : 'video')) return { ok: false, reason: 'wrong-media' };
 
-  return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null, media: media || 'video' } };
+  return { ok: true, claims: { sub: sub.trim(), ch, iat: iat === undefined ? null : iat, exp, match: match ? match.trim() : null, matchId: matchId ? matchId.trim() : null, media: media || 'video' } };
+}
+
+// Who and which match a token's viewer is, for Stats rows and viewing
+// records: grouped by match_id when the token has one, else by the match
+// name, else by broadcast. matchTitle is what's shown.
+function viewerFromToken(claims, channel) {
+  const title = claims.match || (() => {
+    const started = channel.lastLiveAt ? new Date(channel.lastLiveAt) : new Date();
+    return `Stream on ${started.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}`;
+  })();
+  const matchKey = claims.matchId ? `id:${claims.matchId}`
+    : claims.match ? `match:${claims.match}` : `stream:${channel.lastLiveAt || ''}`;
+  return { viewerId: claims.sub, matchKey, matchId: claims.matchId || null, matchTitle: title };
+}
+
+// ---- Stats tokens ----
+//
+// The club site's server reads viewing records with a short-lived token
+// signed with the same secret: { "scope": "stats:read", "iat", "exp" }, at
+// most 5 minutes long. Every member holds a player token signed with that
+// secret too, so scope is required; and the player refuses any token with
+// a scope (see verifyToken). Returns { ok, account } - the account whose
+// secret (current, or previous during its overlap) signed it.
+const STATS_TOKEN_MAX_LIFE_S = 5 * 60;
+
+function verifyStatsToken(token) {
+  if (typeof token !== 'string' || !token || token.length > 2048) return { ok: false };
+  const parts = token.split('.');
+  if (parts.length !== 3) return { ok: false };
+  const header = decodePart(parts[0]);
+  if (!header || header.alg !== 'HS256') return { ok: false };
+  let given;
+  try {
+    given = Buffer.from(parts[2], 'base64url');
+  } catch (err) {
+    return { ok: false };
+  }
+  const db = readDb();
+  const account = Object.keys(db.tokenSettings || {}).find((acc) => {
+    const s = rawSettings(db, acc);
+    return [s.secret, activePrevious(s)].filter(Boolean).some((secret) => {
+      const expected = crypto.createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
+      return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    });
+  });
+  if (!account) return { ok: false };
+  const claims = decodePart(parts[1]);
+  if (!claims || typeof claims !== 'object' || claims.scope !== 'stats:read') return { ok: false };
+  const { iat, exp } = claims;
+  if (!Number.isFinite(iat) || !Number.isFinite(exp) || exp <= iat || exp - iat > STATS_TOKEN_MAX_LIFE_S) return { ok: false };
+  const now = Date.now() / 1000;
+  if (iat > now + CLOCK_LEEWAY_S || exp < now - CLOCK_LEEWAY_S) return { ok: false };
+  return { ok: true, account };
 }
 
 // ---- Test tokens ----
@@ -234,13 +298,19 @@ function sessionKey(channel, claims) {
   return `${channel.owner}|${claims.sub}|${channel.id}`;
 }
 
-function startSession(channel, claims) {
+// Also opens the session's viewing record (see viewing.js).
+function startSession(channel, claims, { media = 'video', userAgent = '' } = {}) {
   const now = Date.now();
   for (const [key, s] of sessions) {
     if (now - s.at > SESSION_KEEP_MS) sessions.delete(key);
   }
   const sid = crypto.randomBytes(16).toString('base64url');
   sessions.set(sessionKey(channel, claims), { sid, at: now });
+  try {
+    require('./viewing').open({ channel, viewer: viewerFromToken(claims, channel), sid, media, userAgent });
+  } catch (err) {
+    console.error('[viewing] Opening a record failed:', err.message);
+  }
   return sid;
 }
 
@@ -262,6 +332,9 @@ function viewerAccess(req, channel, { audio = false } = {}) {
   const check = verifyToken(req.query.token, channel, { audio });
   if (!check.ok) return check;
   if (!isCurrentSession(channel, check.claims, req.query.sid)) {
+    try {
+      require('./viewing').supersede(req.query.sid);
+    } catch (err) { /* recording never gets in the way */ }
     return { ok: false, reason: 'other-device', claims: check.claims };
   }
   return check;
@@ -359,6 +432,8 @@ function frameAncestorsFor(account) {
 
 module.exports = {
   makeTestToken,
+  verifyStatsToken,
+  viewerFromToken,
   MAX_TOKEN_LIFE_S,
   isTokensMode,
   getSettings,
