@@ -373,10 +373,28 @@ function broadcastEnded(channelId) {
 
 // ---- Ending sessions nobody told us about ----
 
+// Brings the broadcast list in line with the channels, for a stream that was
+// already live when the app started (an update mid-match), or a stop that
+// arrived while it was down.
+function syncBroadcasts(db) {
+  const nowIso = new Date().toISOString();
+  Object.values(db.channels || {}).forEach((channel) => {
+    const open = meta.broadcasts.filter((b) => b.channelId === channel.id && !b.endedAt);
+    if (channel.isLive && !open.length) {
+      meta.broadcasts.push({ channelId: channel.id, owner: channel.owner, startedAt: channel.lastLiveAt || nowIso, endedAt: null });
+      metaDirty = true;
+    } else if (!channel.isLive && !channel.publishing && open.length) {
+      open.forEach((b) => { b.endedAt = nowIso; });
+      metaDirty = true;
+    }
+  });
+}
+
 function sweep() {
   ensureLoaded();
   const nowMs = Date.now();
   const db = readDb();
+  syncBroadcasts(db);
   allSessions().forEach((s) => {
     if (s.endReason) return;
     const lastContactMs = Date.parse(s.lastCheckInAt || s.openedAt);
