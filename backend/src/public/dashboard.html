@@ -401,6 +401,13 @@
       </div>
     </section>
 
+    <section class="panel tokens-panel">
+      <h3>Matches</h3>
+      <p class="hint">Every member's sessions for each match on this channel, added up, newest first: whether a problem was the broadcast or a few members. Click a viewer ID to see their sessions.</p>
+      <p class="hint" id="viewing-summary-status"></p>
+      <div id="viewing-summaries"></div>
+    </section>
+
     <section class="panel tokens-panel hidden" id="viewing-result">
       <h3 id="viewing-result-title"></h3>
       <p class="hint" id="viewing-result-text"></p>
@@ -794,6 +801,44 @@ Authorization: Bearer {STATS_TOKEN}</code></pre>
           </tbody>
         </table>
         <p>If the request fails or times out, the club site should say "viewing records aren't available" rather than showing nothing, so an outage never looks like "didn't watch".</p>
+
+        <h4>Match summaries</h4>
+        <p>Every member's sessions for each match, added up: whether a problem was the broadcast or a few members, and who was worst affected. The same stats token, rate limit and errors as above (<code>400</code> also for a bad <code>limit</code>).</p>
+        <pre><code>GET <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}/matches[?match_id={id}][&amp;limit={n}]
+Authorization: Bearer {STATS_TOKEN}</code></pre>
+        <ul>
+          <li><code>match_id</code>: optional, only that match.</li>
+          <li><code>limit</code>: optional, how many matches, newest first: 1 to 50, 10 if left out.</li>
+        </ul>
+        <pre><code>{
+  "recorded_from": "2027-01-05T00:00:00.000Z",
+  "matches": [
+    {
+      "match_id": "5b0c6a52-6a0e-4c55-9d0e-2f3c1f0a7e11",
+      "match": "Club vs Rivals FC",
+      "first_opened_at": "2027-01-09T14:31:12.000Z",
+      "broadcast": { "started_at": "2027-01-09T14:50:00.000Z", "ended_at": "2027-01-09T16:58:00.000Z", "gaps": [] },
+      "viewers": 412,
+      "sessions": 468,
+      "never_played": 3,
+      "played_seconds_median": 6410,
+      "viewers_with_freezes": 27,
+      "stall_count": 61,
+      "stall_seconds": 1840,
+      "errors": { "network": 44, "media": 2 },
+      "end_reasons": { "closed": 401, "other_device": 52, "lost_contact": 15 },
+      "worst_affected": [
+        { "viewer": "member-10482", "sessions": 2, "played_seconds": 3720, "stall_count": 9, "stall_seconds": 214, "errors": 1 }
+      ]
+    }
+  ]
+}</code></pre>
+        <ul>
+          <li><code>viewers</code>: members with at least one session; <code>never_played</code>: those of them whose player never got going.</li>
+          <li><code>played_seconds_median</code>: the typical member's time playing, among those who played; <code>null</code> if none did.</li>
+          <li><code>errors</code> and <code>end_reasons</code> count sessions; <code>end_reasons.open</code> is sessions still open.</li>
+          <li><code>worst_affected</code>: up to 10 members who froze, had errors or never played, most freeze time first. Look one up with the request above for their sessions.</li>
+        </ul>
 
         <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
         <pre><code>import jwt from 'jsonwebtoken';

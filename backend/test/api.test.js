@@ -88,6 +88,23 @@ test('the dashboard needs a sign-in, and pages ask for versioned files', async (
   assert.match(html, /src="\/app\.js\?v=[0-9a-f]{8}"/);
 });
 
+test('match summaries endpoint', async () => {
+  const r = await fetch(`${app.url}/api/viewing/c1/matches?match_id=m-api`, { headers: { Authorization: `Bearer ${h.statsToken()}` } });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const body = await r.json();
+  assert.equal(body.matches.length, 1);
+  assert.equal(body.matches[0].viewers, 1);
+  const bad = async (q) => (await fetch(`${app.url}/api/viewing/c1/matches${q}`, { headers: { Authorization: `Bearer ${h.statsToken()}` } })).status;
+  assert.equal(await bad('?limit=0'), 400);
+  assert.equal(await bad('?limit=51'), 400);
+  assert.equal(await bad('?match_id='), 400);
+  assert.equal((await fetch(`${app.url}/api/viewing/c1/matches`)).status, 401);
+  assert.equal((await fetch(`${app.url}/api/viewing/c2/matches`, { headers: { Authorization: `Bearer ${h.statsToken()}` } })).status, 404);
+  const dash = await app.api('/api/account/signed-tokens/viewing/matches?channelId=c1');
+  assert.equal(dash.status, 200);
+});
+
 // Last, as it uses up this minute's allowance.
 test('viewing records endpoint: 60 a minute per account, then 429', async () => {
   let last;

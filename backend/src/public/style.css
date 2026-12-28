@@ -850,3 +850,7 @@ a.button-link:hover { background: var(--border); }
 .viewing-delete-row { margin-top: 18px; }
 #viewing-keep { max-width: 220px; }
 #settings-delete-channel-btn { width: auto; align-self: flex-start; }
+.viewing-summary-facts { margin: 0 0 10px; padding-left: 18px; font-size: 14px; }
+.viewing-summary-facts li { margin: 2px 0; }
+.viewing-match .stats-table caption { text-align: left; padding: 8px 12px 0; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent-strong); text-decoration: underline; cursor: pointer; min-height: 0; }

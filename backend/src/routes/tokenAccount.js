@@ -110,6 +110,14 @@ router.get('/viewing', (req, res) => {
   res.json(viewing.report({ account, channelId: channel.id, viewerId: viewer }));
 });
 
+router.get('/viewing/matches', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const account = currentAccount(req);
+  const channel = readDb().channels[req.query.channelId];
+  if (!channel || channel.owner !== account) return res.status(404).json({ error: 'Channel not found' });
+  res.json(viewing.matchSummaries({ account, channelId: channel.id, limit: 10 }));
+});
+
 // Everything held for one viewer ID, on every channel: viewing records and
 // Stats rows.
 router.delete('/viewing', (req, res) => {

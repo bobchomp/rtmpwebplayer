@@ -652,7 +652,11 @@ errors, the device (`iPhone, Safari`) and why it ended (`closed`,
   token** (`{"scope":"stats:read","iat","exp"}`, at most 5 minutes, signed
   with the same secret). Player tokens are refused there, and stats tokens by
   the player. 60 requests a minute per account.
-- **Signed Tokens → Viewing records** looks up a viewer, deletes everything
+- `GET /api/viewing/<channel id>/matches` (same token) adds up every
+  member's sessions for each match: members, how many never got it playing,
+  freezes, errors, how sessions ended and the 10 worst affected. The same
+  summaries are under **Matches** on the dashboard page below.
+- **Signed Tokens → Viewing records** shows those match summaries, looks up a viewer, deletes everything
   held for one viewer ID (viewing records and Stats rows), and sets how long
   records are kept (24 months unless changed; older ones are deleted
   automatically). Members are identified by `sub` only: no names, emails,
