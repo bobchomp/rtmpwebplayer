@@ -7,6 +7,8 @@ const signedTokens = require('../signedTokens');
 const countryBlock = require('../countryBlock');
 
 const viewing = require('../viewing');
+const lowVersion = require('../lowVersion');
+const streamHealth = require('../streamHealth');
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
 
@@ -18,10 +20,48 @@ const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
 // /:channelId/audio/:file is the audio player's sound-only stream (made by
 // the RTMP server's relay-start.sh while the audio player is switched on),
 // with the same checks.
-router.get('/:channelId/:file', (req, res) => serveHls(req, res, { audio: false }));
-router.get('/:channelId/audio/:file', (req, res) => serveHls(req, res, { audio: true }));
+//
+// /:channelId/low/:file is the smaller version (see lowVersion.js). While
+// it's arriving, index.m3u8 is a playlist offering both versions: main.m3u8
+// (the main stream's own playlist) and low/index.m3u8.
+router.get('/:channelId/:file', (req, res) => serveHls(req, res, { audio: false, low: false }));
+router.get('/:channelId/audio/:file', (req, res) => serveHls(req, res, { audio: true, low: false }));
+router.get('/:channelId/low/:file', (req, res) => serveHls(req, res, { audio: false, low: true }));
 
-async function serveHls(req, res, { audio }) {
+// Used for a version's BANDWIDTH when the RTMP server's stats can't be read.
+const FALLBACK_KBPS = { main: 6000, low: 2500 };
+
+// The playlist offering both versions, or null to serve the main stream's
+// playlist as usual (the smaller version isn't arriving or ready yet). Each
+// version's address carries the request's own query (the Signed Tokens
+// token and session), since a player doesn't carry it over by itself.
+async function bothVersions(req, channel) {
+  if (channel.lowVersion !== true || !lowVersion.isArriving(channel.id)) return null;
+  const base = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}`;
+  try {
+    const [main, low] = await Promise.all([fetch(`${base}/index.m3u8`), fetch(`${base}${lowVersion.SUFFIX}/index.m3u8`)]);
+    if (!main.ok || !low.ok) return null;
+  } catch (err) {
+    return null;
+  }
+  const [mainHealth, lowHealth] = await Promise.all([
+    streamHealth.health(channel.streamKey).catch(() => ({})),
+    streamHealth.health(channel.streamKey + lowVersion.SUFFIX).catch(() => ({})),
+  ]);
+  const at = req.originalUrl.indexOf('?');
+  const query = at === -1 ? '' : req.originalUrl.slice(at);
+  const entry = (h, fallbackKbps, uri) => {
+    // A little over what arrives, for the playlist and piece overhead.
+    const bandwidth = Math.round((h.bitrateKbps || fallbackKbps) * 1000 * 1.1);
+    const resolution = h.width && h.height ? `,RESOLUTION=${h.width}x${h.height}` : '';
+    return `#EXT-X-STREAM-INF:BANDWIDTH=${bandwidth}${resolution}\n${uri}${query}`;
+  };
+  return ['#EXTM3U', '#EXT-X-VERSION:3',
+    entry(mainHealth, FALLBACK_KBPS.main, 'main.m3u8'),
+    entry(lowHealth, FALLBACK_KBPS.low, 'low/index.m3u8'), ''].join('\n');
+}
+
+async function serveHls(req, res, { audio, low }) {
   const { channelId, file } = req.params;
 
   // Never store anything from here by default - in particular the errors
@@ -55,6 +95,13 @@ async function serveHls(req, res, { audio }) {
   if (file.endsWith('.m3u8') && !isOwner && countryBlock.isBlocked(req, channel)) return res.status(403).send('Forbidden');
   // The audio player switched off: nothing, playlist or pieces.
   if (audio && !audioOn(channel) && !isOwner) return res.status(404).send('Not found');
+  // The smaller version switched off, or this name not one it uses.
+  if (low && channel.lowVersion !== true) return res.status(404).send('Not found');
+  // The smaller version has stopped: its last playlist would otherwise
+  // just stop updating, and a player on it would freeze. Refused, the
+  // player moves to the main stream by itself.
+  if (low && file.endsWith('.m3u8') && !lowVersion.isArriving(channel.id)) return res.status(404).send('Not found');
+  if (!audio && !low && file === 'main.m3u8' && channel.lowVersion !== true) return res.status(404).send('Not found');
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
     // playlist, rather than a token (so Cloudflare can cache it).
@@ -75,7 +122,19 @@ async function serveHls(req, res, { audio }) {
     } catch (err) { /* recording never gets in the way */ }
   }
 
-  const target = `${HLS_INTERNAL_URL}/${audio ? 'hls-audio' : 'hls'}/${channel.streamKey}/${file}`;
+  if (!audio && !low && file === 'index.m3u8') {
+    const master = await bothVersions(req, channel);
+    if (master) {
+      res.set('Access-Control-Allow-Origin', '*');
+      res.set('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.send(master);
+    }
+  }
+
+  const folder = audio ? 'hls-audio' : 'hls';
+  const key = channel.streamKey + (low ? lowVersion.SUFFIX : '');
+  const upstreamFile = !audio && !low && file === 'main.m3u8' ? 'index.m3u8' : file;
+  const target = `${HLS_INTERNAL_URL}/${folder}/${key}/${upstreamFile}`;
 
   let upstream;
   try {

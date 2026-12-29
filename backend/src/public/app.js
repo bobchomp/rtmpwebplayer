@@ -499,6 +499,10 @@
   var settingsPromptTitles = document.getElementById('settings-prompt-titles');
   var settingsPromptThumbnail = document.getElementById('settings-prompt-thumbnail');
   var settingsQuoteTitles = document.getElementById('settings-quote-titles');
+  var settingsLowVersion = document.getElementById('settings-low-version');
+  var detailLowRow = document.getElementById('detail-low-row');
+  var detailLowKey = document.getElementById('detail-low-key');
+  var detailLowRevealBtn = document.getElementById('detail-low-reveal-btn');
   var currentChannelData = null;
   var settingsCountries = [];
   var editMetadataBtn = document.getElementById('edit-metadata-btn');
@@ -1320,6 +1324,13 @@
       if (h.audioChannels) audioNote.push(h.audioChannels === 1 ? 'mono' : h.audioChannels === 2 ? 'stereo' : h.audioChannels + ' channels');
       figures.push({ label: 'Audio', value: h.audioCodec, note: audioNote.join(', ') });
     }
+    // The smaller version, when the channel accepts one.
+    if (h.low) {
+      figures.push(h.low.connected
+        ? { label: 'Smaller version', value: h.low.width && h.low.height ? h.low.width + ' × ' + h.low.height : 'Arriving',
+            note: formatNumber(h.low.bitrateKbps || 0) + ' kbps. Slow connections get this one.' }
+        : { label: 'Smaller version', value: 'Not arriving', note: 'Viewers all get the main stream. Start the second output in OBS.' });
+    }
     fillFigures(healthStats, figures);
     drawBitrateSpark();
   }
@@ -1732,6 +1743,9 @@
     var rtmpUrl = 'rtmp://' + config.rtmpHost + ':' + config.rtmpPort + '/live';
     detailRtmpUrl.value = rtmpUrl;
     detailStreamKey.value = channel.streamKey;
+    // The smaller version's key: the stream key plus -low (see lowVersion.js).
+    detailLowRow.classList.toggle('hidden', channel.lowVersion !== true);
+    detailLowKey.value = channel.streamKey + '-low';
 
     detailEmbedCode.value =
       '<iframe src="' + embedOrigin() + '/embed/' + channel.id + '" ' +
@@ -1943,6 +1957,12 @@
       });
     });
 
+    detailLowRevealBtn.addEventListener('click', function () {
+      var revealed = detailLowKey.type === 'text';
+      detailLowKey.type = revealed ? 'password' : 'text';
+      detailLowRevealBtn.textContent = revealed ? 'Show' : 'Hide';
+    });
+
     detailRevealBtn.addEventListener('click', function () {
       var revealed = detailStreamKey.type === 'text';
       detailStreamKey.type = revealed ? 'password' : 'text';
@@ -2037,6 +2057,7 @@
           promptTitles: settingsPromptTitles.checked,
           promptThumbnail: settingsPromptThumbnail.checked,
           quoteTitles: settingsQuoteTitles.checked,
+          lowVersion: settingsLowVersion.checked,
         }),
       }); })
         .then(function () {
@@ -2291,6 +2312,7 @@
     settingsPromptTitles.checked = c.promptTitles !== false;
     settingsPromptThumbnail.checked = c.promptThumbnail !== false;
     settingsQuoteTitles.checked = c.quoteTitles !== false;
+    settingsLowVersion.checked = c.lowVersion === true;
     var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
     watermarkSection.classList.toggle('disabled', !tokensMode);
     document.getElementById('settings-watermark-note').textContent = tokensMode

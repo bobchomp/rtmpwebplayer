@@ -6,6 +6,7 @@ const { PLATFORMS, beginOutput, endOutput } = require('../liveOutputs');
 const { audioOn } = require('../embedSecurity');
 
 const viewing = require('../viewing');
+const lowVersion = require('../lowVersion');
 const router = express.Router();
 
 // These webhooks are only ever called by the rtmp container over the
@@ -47,6 +48,16 @@ function cancelPendingLive(channelId) {
 // Returning non-2xx here rejects the publish, so this doubles as stream-key auth.
 router.post('/on_publish', (req, res) => {
   if (!checkSecret(req, res)) return;
+
+  // The smaller version (see lowVersion.js): accepted only while the
+  // channel's setting is on, and nothing else happens.
+  const named = lowVersion.split(req.body.name);
+  if (named.low) {
+    const owner = findChannelByKey(readDb(), named.key);
+    if (!owner || owner.lowVersion !== true) return res.status(403).send('Invalid stream key');
+    lowVersion.started(owner.id);
+    return res.status(200).send('OK');
+  }
 
   const streamKey = req.body.name;
   const db = readDb();
@@ -92,6 +103,13 @@ router.post('/on_publish', (req, res) => {
 router.post('/on_publish_done', (req, res) => {
   if (!checkSecret(req, res)) return;
 
+  const named = lowVersion.split(req.body.name);
+  if (named.low) {
+    const owner = findChannelByKey(readDb(), named.key);
+    if (owner) lowVersion.stopped(owner.id);
+    return res.status(200).send('OK');
+  }
+
   const streamKey = req.body.name;
   const db = readDb();
   const channel = findChannelByKey(db, streamKey);
@@ -124,6 +142,10 @@ router.post('/on_publish_done', (req, res) => {
 // a pasted stream key) - empty body means nothing is ready (yet, or ever).
 router.get('/relay-targets', (req, res) => {
   if (!checkSecret(req, res)) return;
+
+  // The smaller version has no relays and no audio player: 410 tells
+  // relay-start.sh to exit straight away.
+  if (lowVersion.split(req.query.streamKey).low) return res.status(410).type('text/plain').send('');
 
   const streamKey = req.query.streamKey;
   const db = readDb();

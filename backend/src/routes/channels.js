@@ -18,6 +18,7 @@ const youtube = require('../youtube');
 const facebook = require('../facebook');
 const users = require('../users');
 
+const lowVersion = require('../lowVersion');
 const router = express.Router();
 
 // Sermon titles are always shown wrapped in quotes, by convention - this
@@ -168,6 +169,9 @@ router.patch('/:id/settings', requireAuth, (req, res) => {
   if (typeof body.watermarkCorner === 'boolean') channel.watermarkCorner = body.watermarkCorner;
   if (body.watermarkStrength === 'subtle' || body.watermarkStrength === 'standard') channel.watermarkStrength = body.watermarkStrength;
   if (typeof body.watermarkCode === 'boolean') channel.watermarkCode = body.watermarkCode;
+  // The smaller version (see lowVersion.js): off unless switched on.
+  if (body.lowVersion === true) channel.lowVersion = true;
+  else if (body.lowVersion === false) delete channel.lowVersion;
   // The title and live thumbnail prompts: on unless switched off, so only
   // false is stored.
   // Quotes round the title likewise.
@@ -673,7 +677,12 @@ router.get('/:id/health', requireAuth, async (req, res) => {
   if (!channel) return res.status(404).json({ error: 'Not found' });
   res.set('Cache-Control', 'no-store');
   try {
-    res.json(await streamHealth.health(channel.streamKey));
+    const main = await streamHealth.health(channel.streamKey);
+    // The smaller version too, when the channel uses one.
+    if (channel.lowVersion === true) {
+      main.low = await streamHealth.health(channel.streamKey + lowVersion.SUFFIX).catch(() => ({ connected: false }));
+    }
+    res.json(main);
   } catch (err) {
     res.status(502).json({ error: 'Couldn\'t read the stream details from the RTMP server.' });
   }
