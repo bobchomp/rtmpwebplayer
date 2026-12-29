@@ -33,6 +33,17 @@ rtmp {
             # which just keep running indefinitely too.
             drop_idle_publisher 10s;
 
+            # When the encoder leaves, everything reading the stream (the
+            # relays and the audio player's ffmpeg) is disconnected too, and
+            # nothing can wait on a stream that isn't being sent. Otherwise
+            # nginx keeps a reader connected indefinitely, waiting for the
+            # stream to come back: a reader whose script had already stopped
+            # stayed connected for good, kept the stream alive (Stream
+            # health's "Live for" counted from the day before), and carried
+            # on writing the audio player's files beside the next
+            # broadcast's copy.
+            idle_streams off;
+
             # Players here (the relay ffmpegs) get nothing until
             # the first video keyframe. Without this, an encoder whose picture
             # starts a few seconds after its sound (a long keyframe interval)
