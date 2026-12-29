@@ -19,6 +19,7 @@ const facebook = require('../facebook');
 const users = require('../users');
 
 const lowVersion = require('../lowVersion');
+const channelText = require('../channelText');
 const router = express.Router();
 
 // Sermon titles are always shown wrapped in quotes, by convention - this
@@ -174,8 +175,8 @@ router.patch('/:id/settings', requireAuth, (req, res) => {
   else if (body.lowVersion === false) delete channel.lowVersion;
   // The title and live thumbnail prompts: on unless switched off, so only
   // false is stored.
-  // Quotes round the title likewise.
-  ['promptTitles', 'promptThumbnail', 'quoteTitles'].forEach((key) => {
+  // Quotes round the title likewise, and showing a title at all (channelText.js).
+  ['promptTitles', 'promptThumbnail', 'quoteTitles', 'showTitles'].forEach((key) => {
     if (body[key] === true) delete channel[key];
     else if (body[key] === false) channel[key] = false;
   });
@@ -627,8 +628,8 @@ router.get('/:id/status', (req, res) => {
     siteUrl: tokenAccess ? signedTokens.getSettings(channel.owner).siteUrl : undefined,
     // Already public on the embed/watch pages; lets both show a title
     // edited mid-stream without a reload.
-    title: channel.title || '',
-    description: channel.description || '',
+    title: channelText.title(channel),
+    description: channelText.description(channel),
     lastLiveAt: channel.lastLiveAt,
     coverUrl: channel.activeCoverImage ? `/uploads/${channel.activeCoverImage}` : null,
     liveThumbnailUrl: channel.activeLiveThumbnail ? `/uploads/${channel.activeLiveThumbnail}` : null,

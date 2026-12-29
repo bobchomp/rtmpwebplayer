@@ -499,6 +499,13 @@
   var settingsPromptTitles = document.getElementById('settings-prompt-titles');
   var settingsPromptThumbnail = document.getElementById('settings-prompt-thumbnail');
   var settingsQuoteTitles = document.getElementById('settings-quote-titles');
+  var settingsShowTitles = document.getElementById('settings-show-titles');
+  // With titles off, the two settings about them are hidden.
+  function syncTitleSettings() {
+    document.getElementById('settings-prompt-titles-row').classList.toggle('hidden', !settingsShowTitles.checked);
+    document.getElementById('settings-quote-titles-row').classList.toggle('hidden', !settingsShowTitles.checked);
+  }
+  settingsShowTitles.addEventListener('change', syncTitleSettings);
   var settingsLowVersion = document.getElementById('settings-low-version');
   var detailLowRow = document.getElementById('detail-low-row');
   var detailLowKey = document.getElementById('detail-low-key');
@@ -692,6 +699,7 @@
 
   function maybeShowTitlePopup(channel) {
     if (channel.promptTitles === false) return false; // switched off in Settings
+    if (channel.showTitles === false) return false; // titles not used at all
     var dismissedUntil = Number(localStorage.getItem(titlePopupStorageKey(channel.id)));
     if (dismissedUntil && Date.now() < dismissedUntil) return false;
     openMetadataModal(channel);
@@ -1761,6 +1769,8 @@
     updatePreviewState(channel.isLive, channel.id, channel.publishing);
 
     currentChannelMetadata = { title: channel.title || '', description: channel.description || '' };
+    // Titles switched off in Settings: no Edit button (and no prompt).
+    editMetadataBtn.classList.toggle('hidden', channel.showTitles === false);
 
     var tokensMode = channel.websiteMode === 'tokens';
     currentChannelData = channel;
@@ -2057,6 +2067,7 @@
           promptTitles: settingsPromptTitles.checked,
           promptThumbnail: settingsPromptThumbnail.checked,
           quoteTitles: settingsQuoteTitles.checked,
+          showTitles: settingsShowTitles.checked,
           lowVersion: settingsLowVersion.checked,
         }),
       }); })
@@ -2312,6 +2323,8 @@
     settingsPromptTitles.checked = c.promptTitles !== false;
     settingsPromptThumbnail.checked = c.promptThumbnail !== false;
     settingsQuoteTitles.checked = c.quoteTitles !== false;
+    settingsShowTitles.checked = c.showTitles !== false;
+    syncTitleSettings();
     settingsLowVersion.checked = c.lowVersion === true;
     var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
     watermarkSection.classList.toggle('disabled', !tokensMode);

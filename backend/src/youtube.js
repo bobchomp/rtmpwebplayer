@@ -20,6 +20,7 @@ const { readDb, writeDb } = require('./db');
 const alerts = require('./alerts');
 const { updateOutput, setStatus, RECONNECT_GRACE_MS } = require('./platformOutputs');
 const platformStats = require('./platformStats');
+const channelText = require('./channelText');
 
 // Overridable only so the whole client can be pointed at a local mock for
 // testing.
@@ -206,8 +207,8 @@ function broadcastSnippet(channel, scheduledStartTime) {
   // YouTube limits: title 100 characters, description 5000; no < or >.
   const clean = (text) => String(text || '').replace(/[<>]/g, '');
   return {
-    title: clean(channel.title || channel.name).slice(0, 100) || 'Live stream',
-    description: clean(channel.description).slice(0, 5000),
+    title: clean(channelText.title(channel) || channel.name).slice(0, 100) || 'Live stream',
+    description: clean(channelText.description(channel)).slice(0, 5000),
     scheduledStartTime,
   };
 }

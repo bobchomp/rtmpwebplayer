@@ -10,6 +10,7 @@ const { readDb, writeDb } = require('./db');
 const plays = require('./plays');
 const platformStats = require('./platformStats');
 const { audioOn } = require('./embedSecurity');
+const channelText = require('./channelText');
 
 const SAMPLE_INTERVAL_MS = 60 * 1000;
 const RESUME_WITHIN_MS = 3 * 60 * 1000;
@@ -164,7 +165,7 @@ function summary(channel) {
     endedAt: session.endedAt,
     live: !session.endedAt,
     durationMs: endMs - startMs,
-    title: channel.title || '',
+    title: channelText.title(channel),
     sources,
     samples: session.samples,
     websiteViews,
