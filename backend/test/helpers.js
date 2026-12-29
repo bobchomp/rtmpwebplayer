@@ -71,7 +71,8 @@ function freePort() {
 // The whole app in a child process, on its own port and data folder, with
 // a signed-in dashboard session for u1 (cookie below).
 // `files`: more data files to start with, e.g. { 'plays.json': {...} }.
-async function startServer(db = baseDb(), files = {}) {
+// `env`: more settings, e.g. { HLS_INTERNAL_URL } for a stand-in RTMP server.
+async function startServer(db = baseDb(), files = {}, env = {}) {
   const dir = tempDir('rwp-server-');
   fs.writeFileSync(path.join(dir, 'db.json'), JSON.stringify(db));
   Object.entries(files).forEach(([name, data]) => fs.writeFileSync(path.join(dir, name), JSON.stringify(data)));
@@ -84,7 +85,7 @@ async function startServer(db = baseDb(), files = {}) {
     env: {
       PATH: process.env.PATH, RWP_DATA_DIR: dir, PORT: String(port), NODE_ENV: 'test',
       SESSION_SECRET, WEBHOOK_SECRET: 'testsecret', PUBLIC_HOST: '127.0.0.1', ALLOWED_EMBED_DOMAINS: 'localhost',
-      HLS_INTERNAL_URL: 'http://127.0.0.1:9', LIVE_DELAY_MS: '0',
+      HLS_INTERNAL_URL: 'http://127.0.0.1:9', LIVE_DELAY_MS: '0', ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

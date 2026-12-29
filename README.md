@@ -179,6 +179,33 @@ The moment your encoder starts pushing, that panel is replaced by a real
 live preview of the stream right there in the dashboard, and the channel
 flips to "live" for anyone viewing the embed too.
 
+### A smaller version for slow connections (optional)
+
+A channel can take a second, smaller stream from the encoder alongside the
+main one, for viewers whose connection can't keep up. Each viewer's player
+moves between the two by itself, and moves back up once their connection
+recovers. The server doesn't re-encode anything: it only packages what
+arrives, so this costs it almost nothing. Making the smaller version live
+on the server would need far more CPU than a small droplet has.
+
+1. Turn on **Settings → Smaller version → Accept a smaller version** for the
+   channel. It's off unless switched on, and only channels with it on accept
+   one.
+2. **Connect your encoder** then shows a second key: the stream key followed
+   by `-low`.
+3. In the encoder, add a second output to the same RTMP URL with that key:
+   1280 × 720, about 2,500 kbps, with the same keyframe interval as the main
+   stream (2 seconds). OBS needs a plugin for a second output (such as
+   Multiple RTMP outputs or Aitum Multistream); vMix can send a second
+   stream itself. Start it with the main stream.
+
+Only the main stream makes the channel live and feeds the outputs (YouTube,
+Facebook, the audio player). **Stream health** shows whether the smaller
+version is arriving. If it stops mid-stream, viewers on it move to the main
+stream within a few seconds. After a backend restart, a smaller version
+that was already arriving is only offered again once the encoder reconnects
+it.
+
 ## 5. Embed the player
 
 Click **Website HTML** on the channel page and paste the code into your

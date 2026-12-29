@@ -1113,6 +1113,16 @@ files: one or more pictures or clips</code></pre>
                   <button class="secondary" id="detail-regen-btn">Regenerate</button>
                 </div>
               </div>
+
+              <div class="field-row hidden" id="detail-low-row">
+                <label>Smaller version stream key</label>
+                <div class="copy-row">
+                  <input type="password" class="stream-key" id="detail-low-key" readonly>
+                  <button class="secondary" id="detail-low-reveal-btn">Show</button>
+                  <button class="copy-btn" data-target="detail-low-key">Copy</button>
+                </div>
+                <p class="hint">In OBS, add a second output to the same RTMP URL with this key: 1280 × 720, about 2,500 kbps, with the same keyframe interval as the main stream (2 seconds). OBS needs a plugin for a second output, such as Multiple RTMP outputs or Aitum Multistream; vMix can send it as a second stream. Start it with the main stream.</p>
+              </div>
             </div>
 
             <div id="detail-starting-info" class="hidden">
@@ -1430,6 +1440,20 @@ files: one or more pictures or clips</code></pre>
         </div>
         <label class="switch">
           <input type="checkbox" id="settings-quote-titles" aria-label="Put titles in quotes">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h4>Smaller version</h4>
+      <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Accept a smaller version</span>
+          <span class="hint">For viewers on slow connections. OBS (or vMix) sends a second, smaller stream alongside the main one, and each viewer's player moves between the two by itself. The server doesn't re-encode anything, so it costs it almost nothing. Once it's on, the second stream key is under Connect your encoder.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-low-version" aria-label="Accept a smaller version">
           <span class="switch-track"></span>
         </label>
       </div>
