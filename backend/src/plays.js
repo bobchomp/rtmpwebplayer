@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { readDb, writeDb, DATA_DIR } = require('./db');
 const geoip = require('./geoip');
 const { serviceKey } = require('./serviceWindow');
+const channelText = require('./channelText');
 
 const PLAYS_FILE = path.join(DATA_DIR, 'plays.json');
 
@@ -142,8 +143,8 @@ function recordPlay({ channelId, ip, userAgent, source = 'website', viewer = nul
     owner: channel.owner,
     channelId,
     channelName: channel.name,
-    title: channel.title || channel.name,
-    description: channel.description || '',
+    title: channelText.title(channel) || channel.name,
+    description: channelText.description(channel),
     platform,
     type: detectDeviceType(userAgent),
     // Signed Tokens viewers are known by their viewer ID, so no IP address

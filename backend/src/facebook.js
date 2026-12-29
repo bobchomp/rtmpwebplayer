@@ -16,6 +16,7 @@ const { readDb, writeDb } = require('./db');
 const alerts = require('./alerts');
 const { updateOutput, setStatus, RECONNECT_GRACE_MS } = require('./platformOutputs');
 const platformStats = require('./platformStats');
+const channelText = require('./channelText');
 
 const GRAPH_VERSION = process.env.FACEBOOK_GRAPH_VERSION || 'v23.0';
 // Overridable only so the client can be pointed at a local mock for testing.
@@ -147,8 +148,8 @@ function tokenFor(outputId) {
 
 function videoFields(channel) {
   return {
-    title: String(channel.title || channel.name || 'Live stream').slice(0, 255),
-    description: String(channel.description || ''),
+    title: String(channelText.title(channel) || channel.name || 'Live stream').slice(0, 255),
+    description: String(channelText.description(channel)),
   };
 }
 

@@ -1408,7 +1408,7 @@ files: one or more pictures or clips</code></pre>
     <section class="settings-section">
       <h4>When you open this channel</h4>
       <p class="hint">Questions asked when you open this channel's page, at most once every 2 hours.</p>
-      <div class="output-row">
+      <div class="output-row" id="settings-prompt-titles-row">
         <div class="output-info">
           <span class="output-name">Ask for the titles</span>
           <span class="hint">The title and description for this stream.</span>
@@ -1433,6 +1433,16 @@ files: one or more pictures or clips</code></pre>
     <section class="settings-section">
       <h4>Titles</h4>
       <div class="output-row">
+        <div class="output-info">
+          <span class="output-name">Show a title and description</span>
+          <span class="hint">On the player, the Public Link page and the audio player, and on YouTube and Facebook. Turn it off if this channel doesn't use them: viewers then see none, YouTube and Facebook get the channel's name, and you won't be asked for them. Anything you've typed is kept for if you turn it back on.</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="settings-show-titles" aria-label="Show a title and description">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="output-row" id="settings-quote-titles-row">
         <div class="output-info">
           <span class="output-name">Put titles in quotes</span>
           <span class="hint">Shows each title in single quotes, as sermon titles usually are. "Church Night", and anything typed between ** and **, are left as typed. Turn it off for titles such as match names.</span>

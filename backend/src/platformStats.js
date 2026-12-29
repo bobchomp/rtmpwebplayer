@@ -22,6 +22,7 @@
 
 const { readDb, writeDb } = require('./db');
 const plays = require('./plays');
+const channelText = require('./channelText');
 
 const SAMPLE_INTERVAL_MS = 60 * 1000;
 const MINUTE = 60 * 1000;
@@ -113,8 +114,8 @@ function registerBroadcast({ platform, broadcastId, channel, account, url }) {
     channelId: channel.id,
     owner: channel.owner,
     channelName: channel.name,
-    title: channel.title || channel.name,
-    description: channel.description || '',
+    title: channelText.title(channel) || channel.name,
+    description: channelText.description(channel),
     url: url || null,
     startedAt: new Date().toISOString(),
     endedAt: null,
@@ -131,8 +132,8 @@ function registerBroadcast({ platform, broadcastId, channel, account, url }) {
 function updateDetails(platform, broadcastId, channel) {
   const record = getRecord(platform, broadcastId);
   if (!record) return;
-  record.title = channel.title || channel.name;
-  record.description = channel.description || '';
+  record.title = channelText.title(channel) || channel.name;
+  record.description = channelText.description(channel);
   saveRecord(record);
 }
 

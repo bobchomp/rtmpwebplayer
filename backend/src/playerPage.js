@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const channelText = require('./channelText');
 
 const TEMPLATE = fs.readFileSync(
   path.join(__dirname, 'views', 'embed.html'),
@@ -33,8 +34,8 @@ function escapeForInlineScript(str) {
 // app's light page with the title, live status and Share underneath, rather
 // than the embed's full-window player with the title over the video.
 function buildPlayerHtml(channel, options = {}) {
-  const displayTitle = channel.title || channel.name;
-  const description = channel.description || '';
+  const displayTitle = channelText.title(channel) || channel.name;
+  const description = channelText.description(channel);
 
   // Replacement values are passed as functions, not strings - a string
   // replacement is special-cased by String.replace() itself (`$&`, `$$`,
@@ -47,7 +48,7 @@ function buildPlayerHtml(channel, options = {}) {
     .replace(/__CHANNEL_NAME__/g, () => escapeHtml(channel.name))
     .replace(/__PAGE_TITLE__/g, () => escapeHtml(displayTitle))
     .replace(/__META_DESCRIPTION__/g, () => escapeHtml(description))
-    .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channel.title || ''))
+    .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channelText.title(channel)))
     .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description))
     // Signed Tokens: { token, sid } for this viewer, null otherwise.
     .replace(/__ACCESS_JSON__/g, () => (options.access
@@ -57,13 +58,13 @@ function buildPlayerHtml(channel, options = {}) {
 
 // The audio player (routes/embed.js): the same values, in its own page.
 function buildAudioPlayerHtml(channel, options = {}) {
-  const description = channel.description || '';
+  const description = channelText.description(channel);
   return AUDIO_TEMPLATE
     .replace(/__CHANNEL_ID__/g, () => channel.id)
     .replace(/__CHANNEL_NAME__/g, () => escapeHtml(channel.name))
-    .replace(/__PAGE_TITLE__/g, () => escapeHtml(channel.title || channel.name))
+    .replace(/__PAGE_TITLE__/g, () => escapeHtml(channelText.title(channel) || channel.name))
     .replace(/__CHANNEL_NAME_JSON__/g, () => escapeForInlineScript(channel.name))
-    .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channel.title || ''))
+    .replace(/__TITLE_JSON__/g, () => escapeForInlineScript(channelText.title(channel)))
     .replace(/__DESCRIPTION_JSON__/g, () => escapeForInlineScript(description))
     .replace(/__ACCESS_JSON__/g, () => (options.access
       ? JSON.stringify(options.access).replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
