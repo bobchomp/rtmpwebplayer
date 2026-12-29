@@ -652,7 +652,17 @@ errors, the device (`iPhone, Safari`) and why it ended (`closed`,
   token** (`{"scope":"stats:read","iat","exp"}`, at most 5 minutes, signed
   with the same secret). Player tokens are refused there, and stats tokens by
   the player. 60 requests a minute per account.
-- **Signed Tokens → Viewing records** looks up a viewer, deletes everything
+- `GET /api/viewing/<channel id>/matches` (same token) adds up every
+  member's sessions for each match: members, how many never got it playing,
+  freezes, errors, how sessions ended and the 10 worst affected. The same
+  summaries are under **Matches** on the dashboard page below.
+- `POST /api/viewing/<channel id>/find` (same token) takes pictures or a
+  clip of a leaked recording and says which member's player it came from,
+  like **Signed Tokens → Find the viewer**. The server reads them with
+  ffmpeg (PNG, JPEG, WebP, MP4, MOV, MKV and WebM only, checked from the
+  file's first bytes) and deletes them straight away. 20 searches an hour
+  per account, 2 at once on the server.
+- **Signed Tokens → Viewing records** shows those match summaries, looks up a viewer, deletes everything
   held for one viewer ID (viewing records and Stats rows), and sets how long
   records are kept (24 months unless changed; older ones are deleted
   automatically). Members are identified by `sub` only: no names, emails,
@@ -759,6 +769,22 @@ already made the call.
 Running `docker compose up -d --build` directly still works exactly as
 before and bypasses this check entirely - `./deploy.sh` only helps if it's
 actually the command you reach for.
+
+## Automated tests
+
+`backend/test/` checks the rules most likely to hurt if they broke: which
+player and stats tokens are accepted, the viewing records counting rules
+(never going down, no time counted twice, lost contact, broadcast drops,
+retention), the club site's endpoint and its errors, Stats keeping no IP
+address for members, and title quotes. Each test uses its own throwaway data
+folder, so it never touches `backend/data`.
+
+```bash
+cd backend && npm ci && npm test
+```
+
+GitHub runs them on every push to `dev` and `main` (the **Tests** workflow,
+`.github/workflows/tests.yml`); a red cross on a commit means one failed.
 
 ## Production security checklist
 

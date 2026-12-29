@@ -337,7 +337,7 @@
   </div>
 
   <div id="tokens-find-view" class="hidden">
-    <p class="info-banner">Found a recording of one of your streams somewhere it shouldn't be? Add some stills from it, and this page works out which member's player it came from. It needs the channel's <b>Invisible code</b> to have been on (the channel's Settings) when it was streamed.</p>
+    <p class="info-banner">Found a recording of one of your streams somewhere it shouldn't be? Add some stills from it, and this page works out which member's player it came from. It needs the channel's <b>Invisible code</b> to have been on (the channel's Settings) when it was streamed. The club site's server can do the same (see <a href="#/signed-tokens/docs">Documentation</a>).</p>
 
     <section class="panel tokens-panel">
       <h3>The recording</h3>
@@ -401,6 +401,13 @@
       </div>
     </section>
 
+    <section class="panel tokens-panel">
+      <h3>Matches</h3>
+      <p class="hint">Every member's sessions for each match on this channel, added up, newest first: whether a problem was the broadcast or a few members. Click a viewer ID to see their sessions.</p>
+      <p class="hint" id="viewing-summary-status"></p>
+      <div id="viewing-summaries"></div>
+    </section>
+
     <section class="panel tokens-panel hidden" id="viewing-result">
       <h3 id="viewing-result-title"></h3>
       <p class="hint" id="viewing-result-text"></p>
@@ -451,7 +458,7 @@
       <section class="panel">
         <h2>Signed Tokens: documentation</h2>
         <p>Signed Tokens let a channel's stream be watched only by people your own website lets in, such as paying members of a club. Your website's server makes a short <b>signed token</b> for each member and puts it in the player link. The player checks the token and plays, or explains why it can't.</p>
-        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here. Making tokens needs no API call; the one API, for reading viewing records, is optional (see Viewing records below).</p>
+        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here. Making tokens needs no API call. The API calls are all optional: reading viewing records and match summaries, and finding the viewer behind a leaked recording (see Viewing records and Find the viewer below).</p>
         <ul>
           <li><b>One shared secret</b>, kept on the club site's server.</li>
           <li><b>One token per member per page load</b>, signed with that secret (a standard JWT, HS256).</li>
@@ -795,6 +802,44 @@ Authorization: Bearer {STATS_TOKEN}</code></pre>
         </table>
         <p>If the request fails or times out, the club site should say "viewing records aren't available" rather than showing nothing, so an outage never looks like "didn't watch".</p>
 
+        <h4>Match summaries</h4>
+        <p>Every member's sessions for each match, added up: whether a problem was the broadcast or a few members, and who was worst affected. The same stats token, rate limit and errors as above (<code>400</code> also for a bad <code>limit</code>).</p>
+        <pre><code>GET <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}/matches[?match_id={id}][&amp;limit={n}]
+Authorization: Bearer {STATS_TOKEN}</code></pre>
+        <ul>
+          <li><code>match_id</code>: optional, only that match.</li>
+          <li><code>limit</code>: optional, how many matches, newest first: 1 to 50, 10 if left out.</li>
+        </ul>
+        <pre><code>{
+  "recorded_from": "2027-01-05T00:00:00.000Z",
+  "matches": [
+    {
+      "match_id": "5b0c6a52-6a0e-4c55-9d0e-2f3c1f0a7e11",
+      "match": "Club vs Rivals FC",
+      "first_opened_at": "2027-01-09T14:31:12.000Z",
+      "broadcast": { "started_at": "2027-01-09T14:50:00.000Z", "ended_at": "2027-01-09T16:58:00.000Z", "gaps": [] },
+      "viewers": 412,
+      "sessions": 468,
+      "never_played": 3,
+      "played_seconds_median": 6410,
+      "viewers_with_freezes": 27,
+      "stall_count": 61,
+      "stall_seconds": 1840,
+      "errors": { "network": 44, "media": 2 },
+      "end_reasons": { "closed": 401, "other_device": 52, "lost_contact": 15 },
+      "worst_affected": [
+        { "viewer": "member-10482", "sessions": 2, "played_seconds": 3720, "stall_count": 9, "stall_seconds": 214, "errors": 1 }
+      ]
+    }
+  ]
+}</code></pre>
+        <ul>
+          <li><code>viewers</code>: members with at least one session; <code>never_played</code>: those of them whose player never got going.</li>
+          <li><code>played_seconds_median</code>: the typical member's time playing, among those who played; <code>null</code> if none did.</li>
+          <li><code>errors</code> and <code>end_reasons</code> count sessions; <code>end_reasons.open</code> is sessions still open.</li>
+          <li><code>worst_affected</code>: up to 10 members who froze, had errors or never played, most freeze time first. Look one up with the request above for their sessions.</li>
+        </ul>
+
         <h4>Node.js, with the <code>jsonwebtoken</code> package</h4>
         <pre><code>import jwt from 'jsonwebtoken';
 
@@ -872,6 +917,60 @@ function viewingRecords($memberId, $matchId = null) {
           <li><b>Delete this viewer's records</b> on that page removes everything held for one viewer ID: viewing records and Stats rows, on every channel.</li>
           <li>The club must describe these records in its privacy policy, including how long they're kept, before using them with real fans.</li>
         </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Find the viewer</h3>
+        <p>The club site's server can send pictures or a clip of a leaked recording and get back which member's player it came from, the same as <b>Signed Tokens → Find the viewer</b> here. It works only if the channel's <b>Invisible code</b> was on when it was streamed.</p>
+        <h4>Request</h4>
+        <pre><code>POST <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}/find[?from={date}][&amp;to={date}]
+Authorization: Bearer {STATS_TOKEN}
+Content-Type: multipart/form-data
+
+files: one or more pictures or clips</code></pre>
+        <ul>
+          <li><code>files</code>: up to 12 files, each up to 200 MB: PNG, JPEG or WebP pictures, or MP4, MOV, MKV or WebM clips. A dozen moments are read from across each clip. Stills from different moments make a match clearer; crop them to the video picture if they show more.</li>
+          <li><code>from</code>, <code>to</code>: optional, when the recording was streamed, as dates (<code>2027-01-09</code>, UTC, <code>to</code> to the end of that day) or ISO 8601 times, at most 366 days apart. Only members who watched the channel then are checked. If left out: the last 14 days.</li>
+          <li>The same stats token as viewing records. Up to 20 searches an hour per account; the files are deleted as soon as they've been read and nothing from them is kept.</li>
+        </ul>
+        <h4>Reply</h4>
+        <pre><code>{
+  "result": "found",
+  "viewer": "member-10482",
+  "score": 11.6,
+  "next_score": 3.1,
+  "closest": [{ "viewer": "member-10482", "score": 11.6 }, { "viewer": "member-20017", "score": 3.1 }],
+  "checked": 412,
+  "stills": 12,
+  "unreadable": [],
+  "invisible_code_on": true,
+  "from": "2026-12-26T00:00:00.000Z",
+  "to": "2027-01-09T23:59:59.999Z"
+}</code></pre>
+        <table class="tokens-fields">
+          <thead><tr><th><code>result</code></th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>found</code></td><td>The recording came from <code>viewer</code>'s player.</td></tr>
+            <tr><td><code>probable</code></td><td>Likely <code>viewer</code>, but not certain: send more stills from other moments.</td></tr>
+            <tr><td><code>not_found</code></td><td>None of the members checked matched (<code>viewer</code> is <code>null</code>). The Invisible code may have been off, the dates or channel may be wrong, or the recording too blurry.</td></tr>
+            <tr><td><code>no_viewers</code></td><td>No member watched the channel between <code>from</code> and <code>to</code>.</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><code>score</code> is how strongly the best member's code shows; chance alone rarely goes above 4.5. <code>found</code> needs at least 7 and a clear lead over <code>next_score</code>.</li>
+          <li><code>closest</code>: the five highest scores. <code>unreadable</code>: names of files that couldn't be read. <code>invisible_code_on</code> is the channel's setting now, not when it was streamed.</li>
+          <li>It can take a minute for a long clip, so allow a generous timeout.</li>
+        </ul>
+        <table class="tokens-fields">
+          <thead><tr><th>Status</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><code>400</code></td><td>No files, none could be read, more than 12, not multipart form data with the files in <code>files</code>, or bad dates.</td></tr>
+            <tr><td><code>401</code>, <code>404</code></td><td>As for viewing records.</td></tr>
+            <tr><td><code>413</code></td><td>A file is over 200 MB.</td></tr>
+            <tr><td><code>429</code></td><td>Over 60 requests a minute, or over 20 searches an hour, for the account. Wait for <code>Retry-After</code> seconds.</td></tr>
+            <tr><td><code>503</code></td><td>Busy reading other recordings. Try again after <code>Retry-After</code> seconds.</td></tr>
+          </tbody>
+        </table>
       </section>
 
       <section class="panel">

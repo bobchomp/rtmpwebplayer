@@ -157,9 +157,20 @@
     return best;
   }
 
+  // What the best score means, given the next closest viewer's: 'found',
+  // 'probable' (worth adding more stills) or 'not_found'. Chance alone
+  // rarely goes above 4.5. The dashboard and the club site's endpoint both
+  // use this, so they always agree.
+  function verdict(best, second) {
+    second = second || 0;
+    if (best >= 7 && best - second >= 2.5) return 'found';
+    if (best >= 5.5 && best - second >= 1.5) return 'probable';
+    return 'not_found';
+  }
+
   var api = {
     GW: GW, GH: GH, STRENGTH: STRENGTH, READ_WIDTH: READ_WIDTH,
-    pattern: pattern, overlayCanvas: overlayCanvas, lumaFrom: lumaFrom, prepare: prepare, score: score,
+    pattern: pattern, overlayCanvas: overlayCanvas, lumaFrom: lumaFrom, prepare: prepare, score: score, verdict: verdict,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RWPWatermark = api;

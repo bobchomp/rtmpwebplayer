@@ -2480,6 +2480,8 @@
   var viewingKeepBtn = document.getElementById('viewing-keep-btn');
   var viewingKeepStatus = document.getElementById('viewing-keep-status');
   var viewingShown = null;
+  var viewingSummaries = document.getElementById('viewing-summaries');
+  var viewingSummaryStatus = document.getElementById('viewing-summary-status');
 
   var END_REASONS = {
     closed: 'Closed the page',
@@ -2505,8 +2507,102 @@
       viewingBtn.disabled = !data.channels.length;
       viewingStatus.textContent = data.channels.length ? '' : 'No Signed Tokens channels yet.';
       viewingKeep.value = String(data.settings.viewingKeepMonths || 24);
+      return loadMatchSummaries();
     }).catch(function (err) { viewingStatus.textContent = err.message; });
   }
+
+  function loadMatchSummaries() {
+    viewingSummaries.innerHTML = '';
+    if (!viewingChannel.value) { viewingSummaryStatus.textContent = ''; return null; }
+    viewingSummaryStatus.textContent = 'Loading…';
+    return api('/api/account/signed-tokens/viewing/matches?channelId=' + encodeURIComponent(viewingChannel.value))
+      .then(function (data) {
+        viewingSummaryStatus.textContent = data.matches.length ? '' : 'No viewing records on this channel yet.';
+        data.matches.forEach(function (m) { viewingSummaries.appendChild(renderMatchSummary(m)); });
+      })
+      .catch(function (err) { viewingSummaryStatus.textContent = err.message; });
+  }
+
+  function countsText(counts, labels) {
+    var keys = Object.keys(counts);
+    if (!keys.length) return 'none';
+    return keys.sort(function (a, b) { return counts[b] - counts[a]; })
+      .map(function (k) { return counts[k] + ' ' + (labels && labels[k] ? labels[k].toLowerCase() : k); }).join(', ');
+  }
+
+  function broadcastText(b) {
+    if (!b) return 'Broadcast: not recorded while this was open.';
+    return 'Broadcast: live ' + viewingTime(b.started_at, true) + ', '
+      + (b.ended_at ? 'finished ' + viewingTime(b.ended_at) : 'still live')
+      + (b.gaps.length
+        ? '. Stream dropped: ' + b.gaps.map(function (g) { return viewingTime(g.from) + ' to ' + viewingTime(g.to); }).join(', ')
+        : '. No drops.');
+  }
+
+  function renderMatchSummary(m) {
+    var wrap = document.createElement('div');
+    wrap.className = 'viewing-match';
+    var h = document.createElement('h4');
+    h.textContent = m.match || 'Match';
+    if (m.match_id) {
+      var id = document.createElement('span');
+      id.className = 'hint viewing-match-id';
+      id.textContent = 'match_id ' + m.match_id;
+      h.appendChild(id);
+    }
+    wrap.appendChild(h);
+    var b = document.createElement('p');
+    b.className = 'hint';
+    b.textContent = broadcastText(m.broadcast);
+    wrap.appendChild(b);
+    var facts = document.createElement('ul');
+    facts.className = 'viewing-summary-facts';
+    [
+      m.viewers + (m.viewers === 1 ? ' member, ' : ' members, ') + m.sessions + (m.sessions === 1 ? ' session' : ' sessions')
+        + (m.played_seconds_median != null ? '. Typical time playing: ' + viewingDuration(m.played_seconds_median) : '') + '.',
+      m.never_played ? m.never_played + (m.never_played === 1 ? ' member never got it playing.' : ' members never got it playing.') : 'Every member got it playing.',
+      m.viewers_with_freezes
+        ? m.viewers_with_freezes + (m.viewers_with_freezes === 1 ? ' member' : ' members') + ' had freezes: ' + m.stall_count + ' in all, ' + viewingDuration(m.stall_seconds) + '.'
+        : 'No freezes.',
+      'Errors: ' + countsText(m.errors) + '.',
+      'Sessions ended: ' + countsText(m.end_reasons, Object.assign({ open: 'Still open' }, END_REASONS)) + '.',
+    ].forEach(function (t) { var li = document.createElement('li'); li.textContent = t; facts.appendChild(li); });
+    wrap.appendChild(facts);
+    if (m.worst_affected.length) {
+      var scroll = document.createElement('div');
+      scroll.className = 'stats-table-scroll';
+      var table = document.createElement('table');
+      table.className = 'stats-table';
+      table.innerHTML = '<caption class="hint">Worst affected</caption><thead><tr><th>Viewer ID</th><th>Sessions</th><th>Played</th><th>Freezes</th><th>Errors</th></tr></thead>';
+      var tbody = document.createElement('tbody');
+      m.worst_affected.forEach(function (v) {
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
+        var link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'link-button';
+        link.textContent = v.viewer;
+        link.addEventListener('click', function () {
+          viewingViewer.value = v.viewer;
+          lookUpViewer();
+          viewingResult.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        td.appendChild(link);
+        tr.appendChild(td);
+        cell(tr, String(v.sessions));
+        cell(tr, v.played_seconds ? viewingDuration(v.played_seconds) : 'Never played');
+        cell(tr, v.stall_count ? v.stall_count + ', ' + viewingDuration(v.stall_seconds) : 'None');
+        cell(tr, v.errors ? String(v.errors) : 'None');
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      scroll.appendChild(table);
+      wrap.appendChild(scroll);
+    }
+    return wrap;
+  }
+
+  viewingChannel.addEventListener('change', loadMatchSummaries);
 
   function viewingTime(iso, withDate) {
     if (!iso) return '–';
@@ -2553,15 +2649,7 @@
       wrap.appendChild(h);
       var b = document.createElement('p');
       b.className = 'hint';
-      if (m.broadcast) {
-        b.textContent = 'Broadcast: live ' + viewingTime(m.broadcast.started_at, true) + ', '
-          + (m.broadcast.ended_at ? 'finished ' + viewingTime(m.broadcast.ended_at) : 'still live')
-          + (m.broadcast.gaps.length
-            ? '. Stream dropped: ' + m.broadcast.gaps.map(function (g) { return viewingTime(g.from) + ' to ' + viewingTime(g.to); }).join(', ')
-            : '. No drops.');
-      } else {
-        b.textContent = 'Broadcast: not recorded while this was open.';
-      }
+      b.textContent = broadcastText(m.broadcast);
       wrap.appendChild(b);
       var scroll = document.createElement('div');
       scroll.className = 'stats-table-scroll';
@@ -2909,9 +2997,10 @@
           findBusy = false;
           updateFindButtons();
           findStatus.textContent = 'Checked ' + viewers.length + ' viewer' + (viewers.length === 1 ? '' : 's') + '.';
-          if (best.score >= 7 && best.score - second >= 2.5) {
+          var verdict = RWPWatermark.verdict(best.score, second);
+          if (verdict === 'found') {
             showFindResult(true, 'Viewer ' + best.viewer.viewerId, 'This recording came from their player. ' + strength, best.viewer);
-          } else if (best.score >= 5.5 && best.score - second >= 1.5) {
+          } else if (verdict === 'probable') {
             showFindResult(true, 'Probably viewer ' + best.viewer.viewerId, 'A likely match, but not a certain one. Add more stills from other moments in the recording to make sure. ' + strength, best.viewer);
           } else {
             showFindResult(false, 'No viewer found',
@@ -3059,7 +3148,7 @@
         '',
         'Goal: show a members-only live stream on the club site.',
         'The club site server signs a JWT; the player verifies it.',
-        'One read-only API: viewing records (below).',
+        'Optional API, all with a stats token: viewing records, match summaries, find the viewer (below).',
         '',
         'Player URL:  ' + base + '/embed/{CHANNEL_ID}?token={JWT}',
         'Channel ID:  ' + first,
@@ -3118,6 +3207,25 @@
         '  400 bad viewer/match_id, 401 bad stats token, 404 not your channel,',
         '  429 over 60/min per account. On any failure show "viewing records',
         '    aren\'t available" - never treat a failure as "didn\'t watch".',
+        'Match summaries: every member\'s sessions per match, added up.',
+        '  GET ' + base + '/api/viewing/{CHANNEL_ID}/matches[?match_id={id}][&limit=1-50, default 10]',
+        '  Same stats token, limit and errors (400 also for a bad limit).',
+        '  200 { recorded_from, matches: [{ match_id, match, first_opened_at, broadcast,',
+        '        viewers, sessions, never_played, played_seconds_median | null,',
+        '        viewers_with_freezes, stall_count, stall_seconds,',
+        '        errors: { code: sessions }, end_reasons: { reason | open: sessions },',
+        '        worst_affected: [{ viewer, sessions, played_seconds, stall_count,',
+        '          stall_seconds, errors }] (up to 10) }] }  Newest first.',
+        '',
+        'Find the viewer: which member\'s player a leaked recording came from.',
+        '  POST ' + base + '/api/viewing/{CHANNEL_ID}/find[?from=YYYY-MM-DD][&to=YYYY-MM-DD]',
+        '  Same stats token. multipart/form-data, field "files": up to 12 files, 200 MB each',
+        '    (PNG/JPEG/WebP pictures, MP4/MOV/MKV/WebM clips). Default dates: last 14 days (UTC).',
+        '  200 { result: found | probable | not_found | no_viewers, viewer | null, score,',
+        '        next_score, closest: [{ viewer, score }] (top 5), checked, stills,',
+        '        unreadable: [names], invisible_code_on, from, to }',
+        '  400 bad/unreadable files or dates, 413 file too big, 429 over 60/min or',
+        '  20 searches/hour, 503 busy (Retry-After). Allow a long timeout (~2 min).',
         '',
         'A new secret: the old one still works for 24 h (or until stopped early).',
         'Deleting the secret stops every existing token working.'

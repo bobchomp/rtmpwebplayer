@@ -5,7 +5,7 @@ const zlib = require('zlib');
 const tar = require('tar');
 const maxmind = require('maxmind');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const { DATA_DIR } = require('./db');
 const DB_FILE = path.join(DATA_DIR, 'GeoLite2-City.mmdb');
 
 // MaxMind re-builds GeoLite2 roughly weekly; re-downloading this often keeps

@@ -549,6 +549,89 @@ function report({ account, channelId, viewerId, matchId = null }) {
   return { viewer: viewerId, recorded_from: recordedFrom, matches };
 }
 
+// ---- Match summaries ----
+//
+// Every member's sessions for one match, added up: who watched, who never
+// got it playing, who froze, the errors, how sessions ended, and the members
+// worst affected. Shows whether a problem was the broadcast or one member.
+const WORST_LIMIT = 10;
+
+function median(nums) {
+  if (!nums.length) return null;
+  const sorted = nums.slice().sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function summarise(channelId, matchKey, list) {
+  list.sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1));
+  const latest = list[list.length - 1];
+  const perViewer = new Map();
+  const errors = {};
+  const endReasons = {};
+  list.forEach((s) => {
+    const v = perViewer.get(s.viewerId) || { viewer: s.viewerId, sessions: 0, played_seconds: 0, stall_count: 0, stall_seconds: 0, errors: 0, played: false };
+    v.sessions += 1;
+    v.played_seconds += s.playedSeconds || 0;
+    v.stall_count += s.stallCount || 0;
+    v.stall_seconds += s.stallSeconds || 0;
+    v.errors += (s.errors || []).length;
+    if (s.firstPlayedAt) v.played = true;
+    perViewer.set(s.viewerId, v);
+    (s.errors || []).forEach((e) => { errors[e.code] = (errors[e.code] || 0) + 1; });
+    const end = s.endReason || 'open';
+    endReasons[end] = (endReasons[end] || 0) + 1;
+  });
+  const viewers = Array.from(perViewer.values());
+  viewers.forEach((v) => {
+    v.played_seconds = Math.round(v.played_seconds);
+    v.stall_seconds = Math.round(v.stall_seconds);
+  });
+  const played = viewers.filter((v) => v.played);
+  const froze = viewers.filter((v) => v.stall_count > 0);
+  const worst = viewers
+    .filter((v) => v.stall_count > 0 || v.errors > 0 || !v.played)
+    .sort((a, b) => (b.stall_seconds - a.stall_seconds) || (b.errors - a.errors) || (a.played_seconds - b.played_seconds))
+    .slice(0, WORST_LIMIT)
+    .map(({ played: p, ...v }) => v);
+  return {
+    match_id: latest.matchId || null,
+    match: latest.matchTitle || null,
+    first_opened_at: list[0].openedAt,
+    broadcast: broadcastFor(channelId, matchKey),
+    viewers: viewers.length,
+    sessions: list.length,
+    never_played: viewers.length - played.length,
+    played_seconds_median: median(played.map((v) => v.played_seconds)),
+    viewers_with_freezes: froze.length,
+    stall_count: froze.reduce((n, v) => n + v.stall_count, 0),
+    stall_seconds: froze.reduce((n, v) => n + v.stall_seconds, 0),
+    errors,
+    end_reasons: endReasons,
+    worst_affected: worst,
+  };
+}
+
+// The channel's matches, newest first: all of them up to `limit`, or the one
+// with this match_id.
+function matchSummaries({ account, channelId, matchId = null, limit = 10 }) {
+  ensureLoaded();
+  const db = readDb();
+  const recordedFrom = [meta.recordedFrom, cutoffFor(keepMonths(db, account))].sort().pop();
+  const groups = new Map();
+  allSessions().forEach((s) => {
+    if (s.owner !== account || s.channelId !== channelId) return;
+    if (matchId != null && s.matchId !== matchId) return;
+    if (!groups.has(s.matchKey)) groups.set(s.matchKey, []);
+    groups.get(s.matchKey).push(s);
+  });
+  const matches = Array.from(groups.entries())
+    .map(([matchKey, list]) => summarise(channelId, matchKey, list))
+    .sort((a, b) => (a.first_opened_at < b.first_opened_at ? 1 : -1))
+    .slice(0, limit);
+  return { recorded_from: recordedFrom, matches };
+}
+
 if (process.env.NODE_ENV !== 'test') {
   setInterval(flush, FLUSH_INTERVAL_MS).unref();
   setInterval(() => {
@@ -575,6 +658,7 @@ if (process.env.NODE_ENV !== 'test') {
 }
 
 module.exports = {
+  matchSummaries,
   open,
   supersede,
   checkIn,
