@@ -41,7 +41,10 @@ const CLEAR_MS = 10 * 1000;
 const KEEP_OBSERVATIONS_MS = 60 * 1000;
 // The checks need a keyframe at least this often to say anything.
 const PICTURE_STALE_MS = 15 * 1000;
-const SOUND_STALE_MS = 6 * 1000;
+// The sound arrives a whole HLS fragment at a time, which is as long as the
+// encoder's keyframe interval (about 8 seconds with OBS's automatic
+// setting), so gaps between readings of up to that are normal.
+const SOUND_STALE_MS = 20 * 1000;
 const QUIET_DB = -60;
 const BLACK_SHARE = 0.98;
 // Average change between keyframes, out of 255, below which nothing moved.

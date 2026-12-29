@@ -1148,7 +1148,7 @@ Authorization: Bearer {STATS_TOKEN}</code></pre>
           </tbody>
         </table>
         <ul>
-          <li>The picture checks look at keyframes only, so they need a <b>keyframe interval of 2 seconds</b> in the encoder (in OBS: Settings → Output → Streaming → Keyframe Interval: 2). With a longer interval they still work but notice and clear a problem later, by up to one interval. Above 15 seconds the picture checks can't run and show in <code>not_checked</code>.</li>
+          <li>The picture checks look at keyframes only, so they need a <b>keyframe interval of 2 seconds</b> in the encoder (in OBS: Settings → Output → Streaming → Keyframe Interval: 2). With a longer interval they still work but notice and clear a problem later, by up to one interval, and so does <code>no_sound</code>, because the stream arrives a piece at a time and each piece is as long as the interval. OBS's automatic setting (0) is about 8 seconds. Above 15 seconds the picture checks can't run and show in <code>not_checked</code>.</li>
           <li><code>frozen_picture</code> compares whole pictures, so it can't spot a frozen camera behind a moving clock or scoreboard overlay: the overlay changing counts as the picture moving.</li>
           <li>A still or black picture needs far fewer bits, so while either is reported, only the "less than real time" part of <code>weak_connection</code> counts.</li>
           <li>The checks run at the lowest priority on the server and never affect the stream.</li>
