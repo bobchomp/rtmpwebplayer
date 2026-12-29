@@ -1685,6 +1685,7 @@ iframe.contentWindow.postMessage({ source: 'rwp-page', version: 1, type: 'get_st
         </label>
       </div>
       <p class="hint">Once it's on, the second stream key is under Connect your encoder. In OBS, add a second output to the same RTMP URL with that key: 1280 × 720, about 2,500 kbps, with the same keyframe interval as the main stream (2 seconds). OBS needs a plugin for a second output, such as Multiple RTMP outputs or Aitum Multistream; vMix can send it as a second stream. Start it with the main stream.</p>
+      <p class="hint">The server marks each piece of both streams with the clock time it was sent, so a viewer moving between them doesn't skip or repeat anything. Viewers are offered the smaller version about 25 seconds after it starts arriving, once those times are known.</p>
     </section>
 
     <section class="settings-section">

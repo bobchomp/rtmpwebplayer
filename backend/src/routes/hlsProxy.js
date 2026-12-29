@@ -8,6 +8,7 @@ const countryBlock = require('../countryBlock');
 
 const viewing = require('../viewing');
 const lowVersion = require('../lowVersion');
+const versionClock = require('../versionClock');
 const streamHealth = require('../streamHealth');
 const router = express.Router();
 const HLS_INTERNAL_URL = process.env.HLS_INTERNAL_URL || 'http://rtmp:8080';
@@ -37,6 +38,9 @@ const FALLBACK_KBPS = { main: 6000, low: 2500 };
 // token and session), since a player doesn't carry it over by itself.
 async function bothVersions(req, channel) {
   if (channel.lowVersion !== true || !lowVersion.isArriving(channel.id)) return null;
+  // Only once both versions' pieces can be marked with their clock times
+  // (versionClock.js), about 25 seconds after the smaller version starts.
+  if (!versionClock.ready(channel)) return null;
   const base = `${HLS_INTERNAL_URL}/hls/${channel.streamKey}`;
   try {
     const [main, low] = await Promise.all([fetch(`${base}/index.m3u8`), fetch(`${base}${lowVersion.SUFFIX}/index.m3u8`)]);
@@ -100,7 +104,7 @@ async function serveHls(req, res, { audio, low }) {
   // The smaller version has stopped: its last playlist would otherwise
   // just stop updating, and a player on it would freeze. Refused, the
   // player moves to the main stream by itself.
-  if (low && file.endsWith('.m3u8') && !lowVersion.isArriving(channel.id)) return res.status(404).send('Not found');
+  if (low && file.endsWith('.m3u8') && (!lowVersion.isArriving(channel.id) || !versionClock.ready(channel))) return res.status(404).send('Not found');
   if (!audio && !low && file === 'main.m3u8' && channel.lowVersion !== true) return res.status(404).send('Not found');
   if (tokensMode && file.endsWith('.ts') && !ownsChannel(channel, req.session && req.session.account)) {
     // Signed Tokens: a video piece needs this broadcast's code, from the
@@ -167,15 +171,26 @@ async function serveHls(req, res, { audio, low }) {
     // stale one from a previous, unrelated stream.
     const token = encodeURIComponent(channel.lastLiveAt || '');
     const text = await upstream.text();
+    // The two versions offered together: each piece marked with the clock
+    // time it starts at, so the player lines them up (versionClock.js).
+    const timed = !audio && (low || file === 'main.m3u8');
+    let anyTimed = false;
     const rewritten = text
       .split('\n')
       .map((line) => {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return line;
         const tagged = token ? trimmed + '?s=' + token : trimmed;
-        return tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel, { audio }) : tagged;
+        const uri = tokensMode ? tagged + (token ? '&' : '?') + 'c=' + signedTokens.segmentCode(channel, { audio }) : tagged;
+        const at = timed ? versionClock.pieceTime(channel, key, trimmed) : null;
+        if (at) anyTimed = true;
+        return at ? `#EXT-X-PROGRAM-DATE-TIME:${at}\n${uri}` : uri;
       })
       .join('\n');
+    // The smaller version's own timestamps don't match the main stream's,
+    // so it gets its own discontinuity numbers: hls.js then places its
+    // pieces by the times above rather than by their timestamps.
+    if (low && anyTimed) return res.send(versionClock.ownDiscontinuities(rewritten));
     return res.send(rewritten);
   }
 
