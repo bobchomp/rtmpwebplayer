@@ -29,13 +29,21 @@ async function health(streamKey) {
   const stream = streams.find((s) => tag(s, 'name') === streamKey && /<publishing\s*\/?>/.test(s));
   if (!stream) return { connected: false };
 
+  // How long the encoder has been connected: its own connection's time.
+  // The stream's own <time> counts from when nginx first held the stream,
+  // and nginx holds it while anything reads it, so a reader still waiting
+  // from an earlier broadcast (a relay) would make it count from then.
+  const publisher = stream.split('<client>').slice(1).map((c) => c.split('</client>')[0])
+    .find((c) => /<publishing\s*\/?>/.test(c));
+  const connectedMs = publisher ? num(tag(publisher, 'time')) : null;
+
   const meta = block(stream, 'meta');
   const video = block(meta, 'video');
   const audio = block(meta, 'audio');
   const kbps = (v) => (num(v) == null ? null : Math.round(num(v) / 1000));
   return {
     connected: true,
-    uptimeMs: num(tag(stream, 'time')),
+    uptimeMs: connectedMs != null ? connectedMs : num(tag(stream, 'time')),
     bitrateKbps: kbps(tag(stream, 'bw_in')),
     videoKbps: kbps(tag(stream, 'bw_video')),
     audioKbps: kbps(tag(stream, 'bw_audio')),
