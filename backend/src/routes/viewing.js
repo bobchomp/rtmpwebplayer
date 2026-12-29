@@ -6,6 +6,13 @@
 //   GET  /api/viewing/:channelId/matches   each match's summary, likewise
 //   POST /api/viewing/:channelId/find      which member's player a
 //                                    recording came from, likewise
+//   GET  /api/viewing/:channelId/status    the incoming stream's checks
+//                                    (streamWatch.js), likewise
+//   POST /api/viewing/:channelId/find/uploads   clips from the admin's
+//                                    browser, on the upload address only,
+//                                    with an upload token (findUploads.js)
+//   GET  /api/viewing/:channelId/find/:id  that search's result, with a
+//                                    stats token
 
 const express = require('express');
 const fs = require('fs');
@@ -17,6 +24,9 @@ const findViewer = require('../findViewer');
 const watermark = require('../public/watermark-code');
 const signedTokens = require('../signedTokens');
 const viewing = require('../viewing');
+const streamWatch = require('../streamWatch');
+const findUploads = require('../findUploads');
+const { isUploadHost } = require('../uploadHost');
 
 const router = express.Router();
 
@@ -42,10 +52,12 @@ router.post('/checkin', express.text({ type: 'text/plain', limit: '16kb' }), (re
   res.status(204).end();
 });
 
-// 60 requests a minute per account.
+// 60 requests a minute per account. The stream status has its own 60 (the
+// club site asks every 10 seconds on a matchday), so it never uses these up.
 const RATE_LIMIT = 60;
-const rate = new Map(); // account -> { windowStart, count }
-function overLimit(account) {
+const buckets = { main: new Map(), status: new Map() }; // account -> { windowStart, count }
+function overLimit(account, bucket = 'main') {
+  const rate = buckets[bucket];
   const now = Date.now();
   const r = rate.get(account);
   if (!r || now - r.windowStart >= 60 * 1000) {
@@ -59,7 +71,7 @@ function overLimit(account) {
 // The stats token, the channel and the rate limit, shared by every request
 // from the club site's server. Returns { account, channel }, or null once it
 // has replied with the error.
-function authorise(req, res) {
+function authorise(req, res, { bucket = 'main' } = {}) {
   // No CORS headers: only the club site's server calls this.
   res.set('Cache-Control', 'no-store');
   const auth = req.headers.authorization || '';
@@ -74,7 +86,7 @@ function authorise(req, res) {
     res.status(404).json({ error: 'Channel not found.' });
     return null;
   }
-  if (overLimit(check.account)) {
+  if (overLimit(check.account, bucket)) {
     res.set('Retry-After', '60');
     res.status(429).json({ error: 'Too many requests. Try again in a minute.' });
     return null;
@@ -103,29 +115,24 @@ router.get('/:channelId/matches', (req, res) => {
   res.json(viewing.matchSummaries({ account: ok.account, channelId: ok.channel.id, matchId, limit }));
 });
 
+// The incoming stream's state and checks, from what's already known: it
+// never looks at the stream for a request.
+router.get('/:channelId/status', (req, res) => {
+  const ok = authorise(req, res, { bucket: 'status' });
+  if (!ok) return;
+  if (!signedTokens.isTokensMode(ok.channel)) return res.status(404).json({ error: 'Channel not found.' });
+  res.json(streamWatch.status(ok.channel));
+});
+
 // ---- Find the viewer ----
 //
-// Reading files takes real work, so: 20 requests an hour per account, at
-// most 2 at once on the server, up to 12 files of 200 MB each.
-const FIND_PER_HOUR = 20;
+// Reading files takes real work, so: 20 searches an hour per account
+// (shared with uploads, findUploads.js), at most 2 at once on the server,
+// up to 12 files of 200 MB each.
 const FIND_AT_ONCE = 2;
 const FIND_MAX_FILES = 12;
 const FIND_MAX_BYTES = 200 * 1024 * 1024;
-const FIND_DAYS_DEFAULT = 14;
-const FIND_DAYS_MAX = 366;
-const findRate = new Map(); // account -> { windowStart, count }
 let findRunning = 0;
-
-function overFindLimit(account) {
-  const now = Date.now();
-  const r = findRate.get(account);
-  if (!r || now - r.windowStart >= 60 * 60 * 1000) {
-    findRate.set(account, { windowStart: now, count: 1 });
-    return false;
-  }
-  r.count += 1;
-  return r.count > FIND_PER_HOUR;
-}
 
 const FIND_DIR = path.join(os.tmpdir(), 'rwp-find');
 const findUpload = multer({
@@ -135,33 +142,14 @@ const findUpload = multer({
   limits: { files: FIND_MAX_FILES, fileSize: FIND_MAX_BYTES, fields: 10, fieldSize: 1024 },
 }).array('files', FIND_MAX_FILES);
 
-// from/to in the query: a date (from midnight, to the end of the day, UTC)
-// or a full ISO 8601 time. Returns { from, to } or an error message.
-function findDates(query) {
-  const read = (value, endOfDay) => {
-    if (value === undefined || value === '') return null;
-    if (typeof value !== 'string') return NaN;
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(value);
-    return Date.parse(day ? `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : value);
-  };
-  let to = read(query.to, true);
-  let from = read(query.from, false);
-  if (Number.isNaN(to) || Number.isNaN(from)) return 'from and to must be dates (YYYY-MM-DD) or ISO 8601 times.';
-  if (to == null) to = Date.now();
-  if (from == null) from = to - FIND_DAYS_DEFAULT * 86400000;
-  if (from > to) return 'from must be before to.';
-  if (to - from > FIND_DAYS_MAX * 86400000) return `from and to can be at most ${FIND_DAYS_MAX} days apart.`;
-  return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
-}
-
 router.post('/:channelId/find', (req, res) => {
   const ok = authorise(req, res);
   if (!ok) return;
-  const dates = findDates(req.query);
+  const dates = findViewer.searchDates(req.query);
   if (typeof dates === 'string') return res.status(400).json({ error: dates });
-  if (overFindLimit(ok.account)) {
+  if (findUploads.overFindLimit(ok.account)) {
     res.set('Retry-After', '3600');
-    return res.status(429).json({ error: `Up to ${FIND_PER_HOUR} searches an hour. Try again later.` });
+    return res.status(429).json({ error: 'Up to 20 searches an hour. Try again later.' });
   }
   if (findRunning >= FIND_AT_ONCE) {
     res.set('Retry-After', '30');
@@ -194,28 +182,7 @@ router.post('/:channelId/find', (req, res) => {
       if (!stills.length) {
         return res.status(400).json({ error: 'None of the files could be read. Send PNG, JPEG or WebP pictures, or MP4, MOV, MKV or WebM clips.', unreadable });
       }
-      const viewers = findViewer.candidates({ account: ok.account, channelId: ok.channel.id, from: dates.from, to: dates.to });
-      const reply = {
-        from: dates.from,
-        to: dates.to,
-        invisible_code_on: Boolean(ok.channel.watermarkCode),
-        stills: stills.length,
-        unreadable,
-        checked: viewers.length,
-      };
-      if (!viewers.length) return res.json(Object.assign(reply, { result: 'no_viewers', viewer: null, score: null, next_score: null, closest: [] }));
-      const ranked = findViewer.rank(stills, viewers);
-      const best = ranked[0];
-      const next = ranked[1] ? ranked[1].score : null;
-      const result = watermark.verdict(best.score, next || 0);
-      const round = (n) => (n == null ? null : Math.round(n * 10) / 10);
-      res.json(Object.assign(reply, {
-        result,
-        viewer: result === 'not_found' ? null : best.viewer,
-        score: round(best.score),
-        next_score: round(next),
-        closest: ranked.slice(0, 5).map((r) => ({ viewer: r.viewer, score: round(r.score) })),
-      }));
+      res.json(findViewer.searchReply({ account: ok.account, channel: ok.channel, dates, stills, unreadable }));
     } catch (e) {
       console.error('[viewing] Find the viewer failed:', e.message);
       if (!res.headersSent) res.status(500).json({ error: 'Something went wrong reading the files.' });
@@ -223,6 +190,20 @@ router.post('/:channelId/find', (req, res) => {
       finish();
     }
   });
+});
+
+// Clips sent straight from the admin's browser (findUploads.js): only on
+// the upload address, which index.js keeps to this route alone.
+router.options('/:channelId/find/uploads', (req, res, next) => (isUploadHost(req) ? findUploads.preflight(req, res) : next()));
+router.post('/:channelId/find/uploads', (req, res, next) => (isUploadHost(req) ? findUploads.upload(req, res) : next()));
+
+// A search's result, for the club site's server.
+router.get('/:channelId/find/:searchId', (req, res) => {
+  const ok = authorise(req, res);
+  if (!ok) return;
+  const r = findUploads.result(ok.account, ok.channel.id, req.params.searchId);
+  if (!r) return res.status(404).json({ error: 'Search not found. Results are kept for an hour after the search finishes.' });
+  res.json(r);
 });
 
 router.get('/:channelId', (req, res) => {

@@ -66,6 +66,9 @@ app.use((req, res, next) => {
 // start time and last deploy are effectively the same moment in practice.
 const SERVER_STARTED_AT = new Date().toISOString();
 
+// The upload address answers only its upload route (uploadHost.js).
+app.use(require('./uploadHost').onlyUploads);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true })); // nginx-rtmp posts form-encoded webhooks
 
@@ -218,15 +221,26 @@ app.use(express.static(PUBLIC_DIR, { setHeaders: (res) => res.set('Cache-Control
 geoip.ensureDatabase();
 
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => console.log(`Backend listening on :${PORT}`));
+const server = app.listen(PORT, () => console.log(`Backend listening on :${PORT}`));
+// A whole request may take up to 30 minutes (Node's default is 5): a
+// 500 MB upload to Find the viewer on a slow connection. A stalled upload
+// is ended much sooner (findUploads.js).
+server.requestTimeout = 30 * 60 * 1000;
 
 // Stopping (a deploy, or docker stop): save what's held in memory first.
 ['SIGTERM', 'SIGINT'].forEach((signal) => {
   process.once(signal, () => {
     try { require('./viewing').flush(); } catch (err) { console.error('Saving viewing records:', err.message); }
     try { require('./plays').flushNow(); } catch (err) { console.error('Saving plays:', err.message); }
+    try { require('./streamWatch').stopAll(); } catch (err) { console.error('Saving the stream state:', err.message); }
     process.exit(0);
   });
 });
+// Signed Tokens: the stream checks and live events (streamWatch.js,
+// clubEvents.js), and searches waiting to run (findUploads.js).
+require('./streamWatch').startWatching();
+require('./clubEvents').startSending();
+require('./findUploads').startQueue();
+
 // Emails the site admins if the disk gets nearly full (health.js).
 require('./health').startDiskCheck();

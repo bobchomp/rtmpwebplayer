@@ -80,6 +80,7 @@
 <audio id="audio" preload="none"></audio>
 <script src="/vendor/hls.min.js"></script>
 <script src="/viewing-tracker.js"></script>
+<script src="/player-messages.js"></script>
 <script>
 (function () {
   var channelId = "__CHANNEL_ID__";
@@ -106,7 +107,11 @@
   var noop = function () {};
   var tracker = access && window.ViewingTracker
     ? ViewingTracker({ media: audio, sid: function () { return access.sid; } })
-    : { want: noop, error: noop, end: noop, reset: noop };
+    : { want: noop, error: noop, end: noop, reset: noop, snapshot: function () { return null; } };
+  // Signed Tokens: the page messages (see /player-messages.js).
+  var stoppedState = null;
+  var sawLive = false;
+  var wentOfflineAt = null;
 
   var RETRY_DELAY_MS = 2000;
   var HEARTBEAT_INTERVAL_MS = 45000;
@@ -303,6 +308,8 @@
   // ---- Live and offline ----
   function goLive() {
     live = true;
+    sawLive = true;
+    wentOfflineAt = null;
     startedAt = lastSeenLiveAt ? new Date(lastSeenLiveAt).getTime() : Date.now();
     liveEl.style.display = 'inline-block';
     playBtn.disabled = false;
@@ -320,6 +327,7 @@
   }
 
   function goOffline() {
+    if (live) wentOfflineAt = Date.now();
     if (wantPlaying) resumeUntil = Date.now() + RESUME_WINDOW_MS;
     tracker.want(false, { discardStall: true });
     live = false;
@@ -336,6 +344,8 @@
 
   // ---- Signed Tokens: one device at a time; blocked countries ----
   function showStopped(reason, url, countryMessage) {
+    stoppedState = reason === 'country' ? { state: 'error', error: 'blocked_country' }
+      : { state: reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'refused' };
     if (reason === 'country') tracker.error('blocked_country', true);
     else if (reason !== 'other-device' && reason !== 'expired') tracker.error('refused', true);
     tracker.end(reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'error');
@@ -369,6 +379,7 @@
         if (!data || !data.sid) { showStopped('expired', siteLink.getAttribute('href')); return; }
         access.sid = data.sid;
         tracker.reset();
+        stoppedState = null;
         blocked = false;
         bar.classList.remove('stopped');
         lastSeenLiveAt = null;
@@ -403,6 +414,32 @@
         }
       })
       .catch(function () {});
+  }
+
+  // Signed Tokens: what the player is doing, for the club site's page.
+  if (access && window.RwpPlayerMessages) {
+    RwpPlayerMessages({
+      channel: channelId,
+      media: 'audio',
+      domains: access.domains,
+      muted: function () { return audio.muted || audio.volume === 0; },
+      state: function () {
+        if (stoppedState) return stoppedState;
+        if (!live) {
+          return { state: sawLive && wentOfflineAt && Date.now() - wentOfflineAt >= 5 * 60 * 1000 ? 'ended' : 'waiting' };
+        }
+        var t = tracker.snapshot();
+        if (!t) return { state: 'ready' };
+        if (t.wanting) {
+          if (t.progressing) return { state: 'playing' };
+          if (t.error) return { state: 'error', error: t.error };
+          if (t.stalled) return { state: 'frozen' };
+          if (!t.everPlayed || t.resuming) return { state: 'loading' };
+          return { state: 'playing' };
+        }
+        return { state: t.everPlayed ? 'paused' : 'ready' };
+      },
+    });
   }
 
   showText();

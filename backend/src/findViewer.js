@@ -58,12 +58,19 @@ function detect(file) {
   return null;
 }
 
+// Searches queued from direct uploads (findUploads.js) read at the lowest
+// priority, so they never take time from anything else.
+let lowPriority = false;
+
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: FFMPEG_TIMEOUT_MS }, (err, stdout) => {
+    const child = execFile(cmd, args, { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: FFMPEG_TIMEOUT_MS }, (err, stdout) => {
       if (err) return reject(err);
       resolve(stdout);
     });
+    if (lowPriority) {
+      try { require('os').setPriority(child.pid, 19); } catch (err) { /* stays at normal priority */ }
+    }
   });
 }
 
@@ -113,7 +120,16 @@ async function duration(file, format) {
 // Stills from uploaded files (multer's { path, originalname }): one from
 // each picture, CLIP_FRAMES from across each clip. Returns { stills,
 // unreadable } where unreadable lists the files ffmpeg couldn't open.
-async function stillsFromFiles(files) {
+async function stillsFromFiles(files, { low = false } = {}) {
+  lowPriority = low;
+  try {
+    return await readStills(files);
+  } finally {
+    lowPriority = false;
+  }
+}
+
+async function readStills(files) {
   const stills = [];
   const unreadable = [];
   for (const f of files) {
@@ -165,4 +181,53 @@ function removeFiles(files) {
   });
 }
 
-module.exports = { candidates, detect, stillsFromFiles, rank, removeFiles, CLIP_FRAMES };
+// from/to: a date (from midnight, to the end of the day, UTC) or a full
+// ISO 8601 time; to defaults to now, from to DAYS_DEFAULT before it.
+// Returns { from, to } or an error message.
+const DAYS_DEFAULT = 14;
+const DAYS_MAX = 366;
+function searchDates(input) {
+  const read = (value, endOfDay) => {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string') return NaN;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    return Date.parse(day ? `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : value);
+  };
+  let to = read(input.to, true);
+  let from = read(input.from, false);
+  if (Number.isNaN(to) || Number.isNaN(from)) return 'from and to must be dates (YYYY-MM-DD) or ISO 8601 times.';
+  if (to == null) to = Date.now();
+  if (from == null) from = to - DAYS_DEFAULT * 86400000;
+  if (from > to) return 'from must be before to.';
+  if (to - from > DAYS_MAX * 86400000) return `from and to can be at most ${DAYS_MAX} days apart.`;
+  return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
+}
+
+// The reply to a search, from the stills read (POST /find, and a queued
+// search's result).
+function searchReply({ account, channel, dates, stills, unreadable }) {
+  const viewers = candidates({ account, channelId: channel.id, from: dates.from, to: dates.to });
+  const reply = {
+    from: dates.from,
+    to: dates.to,
+    invisible_code_on: Boolean(channel.watermarkCode),
+    stills: stills.length,
+    unreadable,
+    checked: viewers.length,
+  };
+  if (!viewers.length) return Object.assign(reply, { result: 'no_viewers', viewer: null, score: null, next_score: null, closest: [] });
+  const ranked = rank(stills, viewers);
+  const best = ranked[0];
+  const next = ranked[1] ? ranked[1].score : null;
+  const result = watermark.verdict(best.score, next || 0);
+  const round = (n) => (n == null ? null : Math.round(n * 10) / 10);
+  return Object.assign(reply, {
+    result,
+    viewer: result === 'not_found' ? null : best.viewer,
+    score: round(best.score),
+    next_score: round(next),
+    closest: ranked.slice(0, 5).map((r) => ({ viewer: r.viewer, score: round(r.score) })),
+  });
+}
+
+module.exports = { candidates, detect, stillsFromFiles, rank, removeFiles, searchDates, searchReply, CLIP_FRAMES };

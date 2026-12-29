@@ -14,3 +14,33 @@ dev.stream.rossmackenzie.co.uk {
 	import internal_only
 	reverse_proxy dev-backend:4000
 }
+
+# Find the viewer's upload address (backend/src/uploadHost.js): clips sent
+# straight from the club admin's browser. These names must be "DNS only"
+# (grey cloud) in Cloudflare, pointing at this server: Cloudflare refuses
+# anything over 100 MB. Only the upload route is passed on (and its
+# OPTIONS request, for the browser's cross-origin check); everything else
+# is 404. 500 MB of files plus the form's own wrapping.
+(upload_only) {
+	@upload {
+		method POST OPTIONS
+		path_regexp ^/api/viewing/[^/]+/find/uploads$
+	}
+	handle @upload {
+		request_body {
+			max_size 510MB
+		}
+		reverse_proxy {args[0]}
+	}
+	handle {
+		respond 404
+	}
+}
+
+upload.{$PUBLIC_HOST} {
+	import upload_only backend:4000
+}
+
+upload.dev.stream.rossmackenzie.co.uk {
+	import upload_only dev-backend:4000
+}

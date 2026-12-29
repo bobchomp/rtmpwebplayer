@@ -2392,7 +2392,78 @@
       .then(function () { testTokenBtn.disabled = false; });
   });
 
+  // ---- Live events (Signed Tokens → Club site) ----
+  var eventsAddressInput = document.getElementById('events-address-input');
+  var eventsAddressCurrent = document.getElementById('events-address-current');
+  var eventsStatus = document.getElementById('events-status');
+  var eventsTestBtn = document.getElementById('events-test-btn');
+  var eventsRemoveBtn = document.getElementById('events-remove-btn');
+
+  var EVENT_STATES = { delivered: 'Delivered', waiting: 'Trying again', failed: 'Not delivered' };
+  function eventResultText(e) {
+    var base = EVENT_STATES[e.state] || e.state;
+    if (!e.result) return base;
+    return base + (/^\d+$/.test(e.result) ? ' (' + e.result + ')' : ': ' + e.result);
+  }
+
+  function renderEvents(data) {
+    var has = !!data.address;
+    eventsAddressCurrent.textContent = has ? 'Sending to ' + data.address : 'Not sending events.';
+    eventsAddressInput.value = '';
+    eventsAddressInput.placeholder = has ? 'A new address, to change it' : 'For example: https://clubtv.example.com/api/stream-events';
+    eventsTestBtn.classList.toggle('hidden', !has);
+    eventsRemoveBtn.classList.toggle('hidden', !has);
+    var list = document.getElementById('events-list');
+    list.innerHTML = '';
+    (data.events || []).forEach(function (e) {
+      var tr = document.createElement('tr');
+      [new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }), e.problem ? e.type + ' (' + e.problem + ')' : e.type, eventResultText(e), String(e.tries)].forEach(function (text) {
+        var td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      list.appendChild(tr);
+    });
+    document.getElementById('events-list-wrap').classList.toggle('hidden', !(data.events || []).length);
+  }
+
+  function loadEvents() {
+    return api('/api/account/signed-tokens/events').then(renderEvents).catch(function () {});
+  }
+
+  function saveEventsAddress(address) {
+    eventsStatus.textContent = 'Saving…';
+    return api('/api/account/signed-tokens/events/address', { method: 'PUT', body: JSON.stringify({ address: address }) })
+      .then(function () { eventsStatus.textContent = address ? 'Saved.' : 'Stopped.'; return loadEvents(); })
+      .catch(function (err) { eventsStatus.textContent = ''; showAlert(err.message); });
+  }
+
+  document.getElementById('events-save-btn').addEventListener('click', function () {
+    var address = eventsAddressInput.value.trim();
+    if (!address) { showAlert('Type the address to send events to.'); return; }
+    saveEventsAddress(address);
+  });
+  eventsRemoveBtn.addEventListener('click', function () {
+    confirmDialog({ title: 'Stop sending events?', message: 'The club site won\'t be told about the stream any more. Events still waiting aren\'t sent.', confirmText: 'Stop sending', danger: true }).then(function (yes) {
+      if (yes) saveEventsAddress('');
+    });
+  });
+  eventsTestBtn.addEventListener('click', function () {
+    eventsStatus.textContent = 'Sending…';
+    eventsTestBtn.disabled = true;
+    api('/api/account/signed-tokens/events/test', { method: 'POST' })
+      .then(function (r) {
+        eventsStatus.textContent = r.ok ? 'Delivered: the club site answered ' + r.status + '.'
+          : r.status != null ? 'Not delivered: the club site answered ' + r.status + '.'
+            : 'Not delivered: ' + r.error + '.';
+        return loadEvents();
+      })
+      .catch(function (err) { eventsStatus.textContent = ''; showAlert(err.message); })
+      .finally(function () { eventsTestBtn.disabled = false; });
+  });
+
   function loadTokensPage() {
+    loadEvents();
     return api('/api/account/signed-tokens').then(function (data) {
       tokensChannelList.innerHTML = '';
       tokensChannelEmpty.classList.toggle('hidden', data.channels.length > 0);
@@ -3153,6 +3224,8 @@
       var first = data.channels.length ? data.channels[0].id : 'YOUR_CHANNEL_ID';
       Array.prototype.forEach.call(tokensDocsView.querySelectorAll('.docs-base'), function (el) { el.textContent = base; });
       Array.prototype.forEach.call(tokensDocsView.querySelectorAll('.docs-channel'), function (el) { el.textContent = first; });
+      var uploadBase = data.uploadBase || 'https://upload.' + window.location.hostname;
+      Array.prototype.forEach.call(tokensDocsView.querySelectorAll('.docs-upload-base'), function (el) { el.textContent = uploadBase; });
 
       var channels = document.getElementById('docs-channels');
       channels.innerHTML = '';
@@ -3183,7 +3256,8 @@
         '',
         'Goal: show a members-only live stream on the club site.',
         'The club site server signs a JWT; the player verifies it.',
-        'Optional API, all with a stats token: viewing records, match summaries, find the viewer (below).',
+        'Optional API, all with a stats token: viewing records, match summaries, find the viewer,',
+        'stream status. Also optional: live events to the club server, player messages (below).',
         '',
         'Player URL:  ' + base + '/embed/{CHANNEL_ID}?token={JWT}',
         'Channel ID:  ' + first,
@@ -3261,6 +3335,55 @@
         '        unreadable: [names], invisible_code_on, from, to }',
         '  400 bad/unreadable files or dates, 413 file too big, 429 over 60/min or',
         '  20 searches/hour, 503 busy (Retry-After). Allow a long timeout (~2 min).',
+        'Find the viewer from the admin\'s browser (big clips; skips the 100 MB limit):',
+        '  Club server makes an UPLOAD_TOKEN: HS256, same secret,',
+        '    {"scope":"find:upload","ch":CHANNEL_ID,"jti":unique<=100 chars,"iat":now,',
+        '     "exp":<=iat+900, "from"?, "to"?}. One accepted upload per jti; a failed',
+        '    upload can retry with the same token until exp. Admins only.',
+        '  Browser: POST ' + uploadBase + '/api/viewing/{CHANNEL_ID}/find/uploads',
+        '    Authorization: Bearer {UPLOAD_TOKEN}; multipart "files": <=12 files,',
+        '    200 MB each, 500 MB in all. Page must be https on an allowed domain (CORS).',
+        '    That address answers nothing else (404).',
+        '    202 { search_id: "find_..." }. 400 bad form/dates, 401 bad/used/expired',
+        '    token, 403 other domain, 413 too big, 429 20/hour, 503 busy or low disk',
+        '    (Retry-After). An upload stalled for 30 s is ended.',
+        '  Club server: GET ' + base + '/api/viewing/{CHANNEL_ID}/find/{search_id}',
+        '    with a STATS_TOKEN (no CORS), every ~5 s:',
+        '    200 { status: queued | reading | done | failed, result: {POST /find reply} | null,',
+        '          error: unreadable | expired | other | null }',
+        '    Queued while any channel is live (may finish after the match). expired =',
+        '    still queued after 24 h. Kept 1 h after finishing, then 404.',
+        '',
+        'Live events (optional): POST to the club\'s https address (set under Manage >',
+        '  Live events; query string kept). JSON { id, type, channel, at, problem, status }.',
+        '  type: stream.started (live, ~15 s after connecting) | stream.dropped (no data',
+        '    10 s; at = when data stopped) | stream.recovered (data back 5 s) |',
+        '    stream.ended (5 min after a drop) | stream.problem_started |',
+        '    stream.problem_cleared (problem = code; at = when it began failing/passing)',
+        '    | test. status = the stream status below, at that moment.',
+        '  Header RWP-Signature: t={unix},v1={hex}[,v1={hex}] - v1 = HMAC-SHA256(secret,',
+        '    "rwp-event." + t + "." + raw body). Accept if any v1 matches (two for 24 h',
+        '    after a new secret) and |now - t| <= 300.',
+        '  Reply 2xx within 10 s. Retries after 5 s, 15 s, 1 min, 5 min, 15 min, same id',
+        '    and body; in order. Deduplicate by id.',
+        'Stream status: GET ' + base + '/api/viewing/{CHANNEL_ID}/status (stats token,',
+        '  own 60/min). 200 { checked_at, state: offline | live | dropped, since,',
+        '    broadcast | null, video: { width, height, fps, bitrate_kbps } | null,',
+        '    audio: { present, level_db, bitrate_kbps } | null,',
+        '    problems: [{ code, since }], not_checked: [codes], audio_player_on }',
+        '  codes: no_sound (< -60 dBFS or no track, 20 s), black_picture (15 s),',
+        '    frozen_picture (30 s), weak_connection (30 s). Cleared after 10 s good.',
+        '  Picture checks need a 2 s keyframe interval; a frozen camera behind a',
+        '    moving clock or scoreboard isn\'t spotted.',
+        '',
+        'Player messages: the iframe postMessages the page (its exact origin, https on an',
+        '  allowed domain only): { source: "rwp-player", version: 1, channel, media,',
+        '  state, since, error, muted }. state: waiting | ready | loading | playing |',
+        '  paused | frozen | error | other_device | expired | refused | ended.',
+        '  error (state error): network | media | blocked_country | other.',
+        '  On change and every 15 s. Ask: iframe.contentWindow.postMessage({ source:',
+        '  "rwp-page", version: 1, type: "get_state" }, "' + base + '"). Check',
+        '  e.origin === "' + base + '". Firefox needs the referrer (not no-referrer).',
         '',
         'A new secret: the old one still works for 24 h (or until stopped early).',
         'Deleting the secret stops every existing token working.'

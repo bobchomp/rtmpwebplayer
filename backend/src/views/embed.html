@@ -249,6 +249,7 @@
 </div>
 <script src="/vendor/hls.min.js"></script>
 <script src="/viewing-tracker.js"></script>
+<script src="/player-messages.js"></script>
 <script>
 (function () {
   var channelId = "__CHANNEL_ID__";
@@ -278,7 +279,11 @@
   var noop = function () {};
   var tracker = access && window.ViewingTracker
     ? ViewingTracker({ media: video, sid: function () { return access.sid; } })
-    : { want: noop, error: noop, end: noop, reset: noop };
+    : { want: noop, error: noop, end: noop, reset: noop, snapshot: function () { return null; } };
+  // Signed Tokens: the page messages (see /player-messages.js).
+  var stoppedState = null;
+  var sawLive = false;
+  var wentOfflineAt = null;
 
   // The watermarks below show only while the video is playing (see
   // .marks-hidden): on a plain offline screen they'd stand out.
@@ -492,6 +497,7 @@
   controlsBar.addEventListener('mouseleave', scheduleControlsIdle);
 
   function showOffline() {
+    if (currentlyLive) wentOfflineAt = Date.now();
     showMarks(false);
     tracker.want(false, { discardStall: true });
     clearLoadTrouble();
@@ -617,6 +623,8 @@
   // may never have observed going offline, if the gap between streams was
   // shorter than that) doesn't just sit there frozen on old, dead data.
   function prepareLive() {
+    sawLive = true;
+    wentOfflineAt = null;
     showMarks(false);
     tracker.want(false, { discardStall: true });
     currentlyLive = true;
@@ -726,6 +734,8 @@
 
   // Stops playback for good on this device and says why.
   function showAccessStopped(reason, siteUrl, countryMessage) {
+    stoppedState = reason === 'country' ? { state: 'error', error: 'blocked_country' }
+      : { state: reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'refused' };
     if (reason === 'country') tracker.error('blocked_country', true);
     else if (reason !== 'other-device' && reason !== 'expired') tracker.error('refused', true);
     tracker.end(reason === 'other-device' ? 'other_device' : reason === 'expired' ? 'expired' : 'error');
@@ -774,6 +784,7 @@
         }
         access.sid = data.sid;
         tracker.reset();
+        stoppedState = null;
         accessBlocked = false;
         accessOverlay.style.display = 'none';
         resumeAfterTakeover = true;
@@ -999,6 +1010,31 @@
       .catch(function () {});
   }
 
+  // Signed Tokens: what the player is doing, for the club site's page.
+  if (access && window.RwpPlayerMessages) {
+    RwpPlayerMessages({
+      channel: channelId,
+      media: 'video',
+      domains: access.domains,
+      muted: function () { return video.muted || video.volume === 0; },
+      state: function () {
+        if (stoppedState) return stoppedState;
+        if (!currentlyLive) {
+          return { state: sawLive && wentOfflineAt && Date.now() - wentOfflineAt >= 5 * 60 * 1000 ? 'ended' : 'waiting' };
+        }
+        var t = tracker.snapshot();
+        if (!t) return { state: 'ready' };
+        if (t.wanting) {
+          if (t.progressing) return { state: 'playing' };
+          if (t.error) return { state: 'error', error: t.error };
+          if (t.stalled) return { state: 'frozen' };
+          if (!t.everPlayed || t.resuming) return { state: 'loading' };
+          return { state: 'playing' };
+        }
+        return { state: playRequested ? 'paused' : 'ready' };
+      },
+    });
+  }
   showOffline();
   poll();
   setInterval(poll, 5000);

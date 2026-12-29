@@ -7,6 +7,7 @@ const { audioOn } = require('../embedSecurity');
 
 const viewing = require('../viewing');
 const lowVersion = require('../lowVersion');
+const streamWatch = require('../streamWatch');
 const router = express.Router();
 
 // These webhooks are only ever called by the rtmp container over the
@@ -69,6 +70,7 @@ router.post('/on_publish', (req, res) => {
   // released) within seconds. See liveOutputs.js. `publishing` tells the
   // output switches (and the relay) that the encoder is connected.
   channel.publishing = true;
+  streamWatch.connected(channel);
   const starts = (channel.outputs || []).map((output) => beginOutput(channel, output)).filter(Boolean);
   writeDb(db);
 
@@ -93,6 +95,7 @@ router.post('/on_publish', (req, res) => {
       writeDb(freshDb);
       streamSessions.start(channel.id);
       viewing.broadcastStarted(freshChannel);
+      streamWatch.wentLive(freshChannel);
     } catch (err) {
       console.error(`Failed to flip channel ${channel.id} live:`, err.message);
     }
@@ -117,6 +120,7 @@ router.post('/on_publish_done', (req, res) => {
     cancelPendingLive(channel.id);
     channel.isLive = false;
     channel.publishing = false;
+    streamWatch.disconnected(channel);
     // YouTube/Facebook broadcasts: kept for a short grace period so a quick
     // reconnect carries on in the same one, then ended (see liveOutputs.js).
     const finishes = (channel.outputs || []).map((output) => endOutput(channel, output, 'Stream stopped')).filter(Boolean);

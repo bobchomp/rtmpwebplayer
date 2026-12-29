@@ -11,6 +11,8 @@
 //   tracker.error('network', always)         a playback error (counted while wanting, or always)
 //   tracker.end('other_device')              stopped for good: other_device, expired or error
 //   tracker.reset()                          a new session ("Watch here instead")
+//   tracker.snapshot()                       what playback is doing now, for
+//                                            the page messages (player-messages.js)
 (function () {
   var CHECK_IN_MS = 15000;
   var TICK_MS = 500;
@@ -197,6 +199,18 @@
         s = fresh();
       }),
       checkIn: function () { send(false); },
+      snapshot: function () {
+        var t = clock();
+        var lastError = s.errors[s.errors.length - 1];
+        return {
+          wanting: s.wanting,
+          everPlayed: s.firstAt != null,
+          progressing: s.lastProgress != null && t - s.lastProgress <= STALL_AFTER_MS + TICK_MS,
+          stalled: s.stallStart != null,
+          resuming: s.resuming,
+          error: s.errorSincePlay && lastError ? lastError.code : null,
+        };
+      },
     };
   };
 })();

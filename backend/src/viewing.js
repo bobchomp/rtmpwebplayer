@@ -523,6 +523,30 @@ function broadcastFor(channelId, matchKey) {
   return { started_at: list[0].startedAt, ended_at: list[list.length - 1].endedAt, gaps };
 }
 
+// The channel's current broadcast, or its latest one when offline, whether
+// or not any member has opened it (streamWatch.js's status). Pieces less
+// than STREAM_ENDED_MS apart are one broadcast, with gaps between them; it
+// has ended once it has been offline that long.
+function currentBroadcast(channelId, nowMs = Date.now()) {
+  ensureLoaded();
+  const list = meta.broadcasts
+    .filter((b) => b.channelId === channelId)
+    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+  if (!list.length) return null;
+  let first = list.length - 1;
+  while (first > 0) {
+    const prev = list[first - 1];
+    if (!prev.endedAt || Date.parse(list[first].startedAt) - Date.parse(prev.endedAt) > STREAM_ENDED_MS) break;
+    first -= 1;
+  }
+  const pieces = list.slice(first);
+  const gaps = [];
+  for (let i = 1; i < pieces.length; i++) gaps.push({ from: pieces[i - 1].endedAt, to: pieces[i].startedAt });
+  const last = pieces[pieces.length - 1];
+  const ended = last.endedAt && nowMs - Date.parse(last.endedAt) >= STREAM_ENDED_MS ? last.endedAt : null;
+  return { started_at: pieces[0].startedAt, ended_at: ended, gaps, last_piece_ended_at: last.endedAt || null };
+}
+
 function report({ account, channelId, viewerId, matchId = null }) {
   ensureLoaded();
   const db = readDb();
@@ -665,6 +689,8 @@ module.exports = {
   serverSeen,
   broadcastStarted,
   broadcastEnded,
+  currentBroadcast,
+  STREAM_ENDED_MS,
   sweep,
   prune,
   flush,
