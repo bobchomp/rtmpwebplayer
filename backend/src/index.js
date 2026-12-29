@@ -241,6 +241,7 @@ server.requestTimeout = 30 * 60 * 1000;
 require('./streamWatch').startWatching();
 require('./clubEvents').startSending();
 require('./findUploads').startQueue();
+require('./versionClock').start();
 
 // Emails the site admins if the disk gets nearly full (health.js).
 require('./health').startDiskCheck();

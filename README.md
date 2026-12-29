@@ -202,7 +202,19 @@ on the server would need far more CPU than a small droplet has.
 Only the main stream makes the channel live and feeds the outputs (YouTube,
 Facebook, the audio player). **Stream health** shows whether the smaller
 version is arriving. If it stops mid-stream, viewers on it move to the main
-stream within a few seconds. After a backend restart, a smaller version
+stream within a few seconds.
+
+The two streams reach the server as separate connections, and each one's
+timestamps start from zero when it connects, so the same moment has
+different timestamps in each. To line them up, the server notes when each
+piece of each stream arrives, works out what clock time each stream's
+timestamps stand for, and marks every piece in both playlists with the time
+it starts at (`#EXT-X-PROGRAM-DATE-TIME`). The player matches pieces across
+the two by that time, so moving between them doesn't skip or repeat
+anything. Players are offered the smaller version about 25 seconds after it
+starts arriving, once those times are known; until then they get the main
+stream alone. How closely the two line up depends on both outputs leaving
+the encoder together: in testing they were within about 0.1 seconds. After a backend restart, a smaller version
 that was already arriving is only offered again once the encoder reconnects
 it.
 
