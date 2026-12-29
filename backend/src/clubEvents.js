@@ -229,7 +229,7 @@ function queue(channel, { type, at, problem = null, status }) {
   const body = JSON.stringify({ id, type, channel: channel.id, at, problem, status });
   const nowIso = new Date().toISOString();
   store.queue.push({ id, account, type, body, tries: 0, nextAt: Date.now(), createdAt: nowIso });
-  logEntry(account, { id, type, at: nowIso, state: 'waiting', tries: 0, result: null });
+  logEntry(account, { id, type, problem, at: nowIso, state: 'waiting', tries: 0, result: null });
   persist();
   setImmediate(pump);
   return id;
@@ -293,7 +293,7 @@ async function sendTest(account, statusOf) {
 
 function recent(account) {
   load();
-  return (store.log[account] || []).map((e) => ({ type: e.type, at: e.at, state: e.state, tries: e.tries, result: e.result }));
+  return (store.log[account] || []).map((e) => ({ type: e.type, problem: e.problem || null, at: e.at, state: e.state, tries: e.tries, result: e.result }));
 }
 
 // The address was changed or removed: events still waiting for the old

@@ -2417,7 +2417,7 @@
     list.innerHTML = '';
     (data.events || []).forEach(function (e) {
       var tr = document.createElement('tr');
-      [new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }), e.type, eventResultText(e), String(e.tries)].forEach(function (text) {
+      [new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }), e.problem ? e.type + ' (' + e.problem + ')' : e.type, eventResultText(e), String(e.tries)].forEach(function (text) {
         var td = document.createElement('td');
         td.textContent = text;
         tr.appendChild(td);
