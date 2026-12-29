@@ -18,8 +18,21 @@ STREAM_KEY="$1"
 PIDDIR=/tmp/relay-pids
 AUDIO_DIR="/tmp/hls-audio/${STREAM_KEY}"
 CHECK_EVERY=3
+SUPERVISOR=$$
 mkdir -p "$PIDDIR"
-echo $$ > "${PIDDIR}/${STREAM_KEY}.supervisor"
+
+# Anything left from an earlier run for this stream key (a quick reconnect
+# can start this script again before the last one has finished): stopped
+# first, so there's only ever one copy of each relay.
+if [ -e "${PIDDIR}/${STREAM_KEY}.supervisor" ]; then
+  kill "$(cat "${PIDDIR}/${STREAM_KEY}.supervisor")" 2>/dev/null
+fi
+for leftover in "${PIDDIR}/${STREAM_KEY}-"*.pid "${PIDDIR}/${STREAM_KEY}-"*.child; do
+  [ -e "$leftover" ] || continue
+  kill "$(cat "$leftover")" 2>/dev/null
+  rm -f "$leftover" "${leftover%.*}.url"
+done
+echo "$SUPERVISOR" > "${PIDDIR}/${STREAM_KEY}.supervisor"
 
 start_relay() {
   target_id="$1"
@@ -28,6 +41,11 @@ start_relay() {
   # connection) until stopped; the TERM trap ends the loop and its current
   # ffmpeg. analyzeduration/probesize give a late-starting picture time to
   # be found, as a second line of defence behind nginx's wait_video.
+  #
+  # Each ffmpeg's process number goes in <id>.child, so stopping a relay
+  # stops its ffmpeg directly: a shell only runs its TERM trap once the
+  # command it's waiting on has finished, and ffmpeg can wait on nginx
+  # indefinitely. A loop whose supervisor has gone stops restarting.
   : > "${PIDDIR}/${STREAM_KEY}-${target_id}.log"
   (
     trap 'kill "$child" 2>/dev/null; exit 0' TERM
@@ -51,8 +69,10 @@ start_relay() {
           >> "${PIDDIR}/${STREAM_KEY}-${target_id}.log" 2>&1 &
       fi
       child=$!
+      echo "$child" > "${PIDDIR}/${STREAM_KEY}-${target_id}.child"
       wait "$child"
       sleep 3
+      kill -0 "$SUPERVISOR" 2>/dev/null || exit 0
     done
   ) &
   echo $! > "${PIDDIR}/${STREAM_KEY}-${target_id}.pid"
@@ -62,7 +82,8 @@ start_relay() {
 stop_relay() {
   pidfile="$1"
   kill "$(cat "$pidfile")" 2>/dev/null
-  rm -f "$pidfile" "${pidfile%.pid}.url"
+  kill "$(cat "${pidfile%.pid}.child" 2>/dev/null)" 2>/dev/null
+  rm -f "$pidfile" "${pidfile%.pid}.url" "${pidfile%.pid}.child"
   # The audio player switched off: clear its stream once ffmpeg has gone.
   case "$pidfile" in
     *"-audio.pid") (sleep 2; rm -rf "$AUDIO_DIR") & ;;

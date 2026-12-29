@@ -13,10 +13,12 @@ if [ -e "$SUPERVISOR" ]; then
   rm -f "$SUPERVISOR"
 fi
 
+# Each relay's loop, and its ffmpeg directly (see relay-start.sh).
 for PIDFILE in "${PIDDIR}/${STREAM_KEY}-"*.pid; do
   [ -e "$PIDFILE" ] || continue
   kill "$(cat "$PIDFILE")" 2>/dev/null
-  rm -f "$PIDFILE" "${PIDFILE%.pid}.url"
+  kill "$(cat "${PIDFILE%.pid}.child" 2>/dev/null)" 2>/dev/null
+  rm -f "$PIDFILE" "${PIDFILE%.pid}.url" "${PIDFILE%.pid}.child"
 done
 
 # The audio player's stream (see relay-start.sh), so the next broadcast
