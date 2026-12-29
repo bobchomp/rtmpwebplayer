@@ -26,6 +26,11 @@ const EXEMPT_PREFIXES = [
   '/embed/', '/watch/', '/live/', '/uploads/', '/vendor/', '/api/stats/track',
   // Signed Tokens: the invisible code's script, which the player loads.
   '/watermark-code.js',
+  // Signed Tokens: the players' messages to the club site's page.
+  '/player-messages.js',
+  // Signed Tokens: the club site's server (stats tokens), and the
+  // admin's browser sending clips (upload tokens).
+  '/api/viewing/',
   // Signed Tokens: the player's "Watch here instead" button.
   '/api/play/',
 ];

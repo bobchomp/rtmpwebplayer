@@ -10,6 +10,10 @@ const plays = require('../plays');
 const viewing = require('../viewing');
 const findViewer = require('../findViewer');
 const { audioOn } = require('../embedSecurity');
+const clubEvents = require('../clubEvents');
+const { UPLOAD_HOST } = require('../uploadHost');
+const streamWatch = require('../streamWatch');
+const { readDb: readDbFresh, writeDb } = require('../db');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -32,6 +36,8 @@ router.get('/', (req, res) => {
     settings: signedTokens.getSettings(account),
     // Deleting the secret is off while a Signed Tokens channel is live or starting.
     liveChannel: live ? { name: live.name, isLive: !!live.isLive } : null,
+    // Where the admin's browser sends clips for Find the viewer (uploadHost.js).
+    uploadBase: UPLOAD_HOST ? `https://${UPLOAD_HOST}` : null,
   });
 });
 
@@ -39,6 +45,43 @@ router.patch('/settings', (req, res) => {
   const { errors, settings } = signedTokens.saveSettings(currentAccount(req), req.body || {});
   if (errors.length) return res.status(400).json({ error: errors.join('. ') });
   res.json({ settings });
+});
+
+// ---- Live events (clubEvents.js) ----
+
+// The events address and the last 20 events.
+router.get('/events', (req, res) => {
+  const account = currentAccount(req);
+  res.json({ address: signedTokens.getSettings(account).eventsUrl, events: clubEvents.recent(account) });
+});
+
+// Sets the events address ("" removes it). Kept exactly as typed, query
+// string included; only ever shown back without the query string.
+router.put('/events/address', async (req, res) => {
+  const account = currentAccount(req);
+  const url = typeof (req.body || {}).address === 'string' ? req.body.address.trim() : '';
+  if (url) {
+    const problem = clubEvents.addressProblem(url);
+    if (problem) return res.status(400).json({ error: problem });
+    const target = await clubEvents.resolvePublic(url);
+    if (target.error) return res.status(400).json({ error: `That address can't be used: ${target.error}.` });
+  }
+  const db = readDbFresh();
+  db.tokenSettings = db.tokenSettings || {};
+  const s = db.tokenSettings[account] = db.tokenSettings[account] || {};
+  if (url) s.eventsUrl = url;
+  else delete s.eventsUrl;
+  writeDb(db);
+  clubEvents.addressChanged(account);
+  res.json({ address: signedTokens.getSettings(account).eventsUrl });
+});
+
+// "Send a test event": one, now, and how it went.
+router.post('/events/test', async (req, res) => {
+  const account = currentAccount(req);
+  if (!signedTokens.getSettings(account).eventsUrl) return res.status(400).json({ error: 'Save an events address first.' });
+  const r = await clubEvents.sendTest(account, (channel) => streamWatch.status(channel));
+  res.json(r);
 });
 
 // Makes the first secret, or a new one. The only time it's ever sent out.

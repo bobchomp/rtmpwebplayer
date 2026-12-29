@@ -32,7 +32,7 @@ function servePlayer(req, res, { audio }) {
     const siteUrl = tokensMode ? signedTokens.getSettings(channel.owner).siteUrl : '';
     return res.status(403).type('html').send(signedTokens.refusalPage({
       message: countryBlock.message(channel), siteUrl, linkText: 'Back to the club site',
-    }));
+    }, tokensMode ? { owner: channel.owner, channel: channel.id, media: audio ? 'audio' : 'video', state: 'error', error: 'blocked_country' } : null));
   }
 
   // Signed Tokens: only plays with a valid token from the club site, and
@@ -44,12 +44,16 @@ function servePlayer(req, res, { audio }) {
     // Opened straight in a tab rather than in the club site's iframe.
     const check = isDirectNavigation(req) ? { ok: false, reason: 'invalid' } : signedTokens.verifyToken(req.query.token, channel, { audio });
     if (!check.ok) {
-      return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner)));
+      return res.status(403).type('html').send(signedTokens.refusalPage(signedTokens.refusal(check.reason, channel.owner), {
+        owner: channel.owner, channel: channel.id, media: audio ? 'audio' : 'video', state: check.reason === 'expired' ? 'expired' : 'refused',
+      }));
     }
     // This device becomes the member's current one (newest device wins).
     const sid = signedTokens.startSession(channel, check.claims, { media: audio ? 'audio' : 'video', userAgent: req.headers['user-agent'] });
+    // The page messages go only to these (public/player-messages.js).
+    const domains = signedTokens.getSettings(channel.owner).domains;
     // No picture, so no watermarks.
-    if (audio) return res.type('html').send(buildAudioPlayerHtml(channel, { access: { token: req.query.token, sid } }));
+    if (audio) return res.type('html').send(buildAudioPlayerHtml(channel, { access: { token: req.query.token, sid, domains } }));
     // Watermarks (the channel's Settings): the corner mark shows this
     // member's viewer ID, faint, in the top-right corner.
     const corner = channel.watermarkCorner
@@ -58,7 +62,7 @@ function servePlayer(req, res, { audio }) {
     // The invisible code: a faint pattern unique to this member, read back
     // by Signed Tokens -> Find the viewer.
     const code = channel.watermarkCode ? signedTokens.watermarkCode(channel.owner, channel.id, check.claims.sub) : null;
-    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner, code } }));
+    return res.type('html').send(buildPlayerHtml(channel, { access: { token: req.query.token, sid, corner, code, domains } }));
   }
 
   // This page is meant to live inside an iframe on an approved site, not to

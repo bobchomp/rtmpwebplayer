@@ -631,7 +631,7 @@ How it works:
   most 12 hours after it, or after now without it), `match` (a name for
   the Stats page) and `match_id` (the club site's fixed ID for the match,
   which Stats and viewing records group by). The club site only calls this
-  app to read viewing records.
+  app for viewing records, Find the viewer and the stream's status.
 - The player only opens with a valid token, inside the club site's domains.
   Its status checks and playlist need the token too; video pieces carry a
   per-broadcast code instead, so Cloudflare can still cache them.
@@ -689,6 +689,65 @@ errors, the device (`iPhone, Safari`) and why it ended (`closed`,
   ffmpeg (PNG, JPEG, WebP, MP4, MOV, MKV and WebM only, checked from the
   file's first bytes) and deletes them straight away. 20 searches an hour
   per account, 2 at once on the server.
+- For clips too big to go through Cloudflare (100 MB), the admin's browser
+  can send them straight to the **upload address**, `upload.<PUBLIC_HOST>`
+  (`UPLOAD_HOST` overrides it), with a single-use **upload token**
+  (`{"scope":"find:upload","ch","jti","iat","exp"}`, at most 15 minutes):
+  `POST /api/viewing/<channel id>/find/uploads` (`findUploads.js`). Up to
+  12 files, 200 MB each and 500 MB in all; CORS for the club site's domains
+  only; the token, domain, hourly limit, size and free disk space are checked
+  before anything is read, 2 uploads arrive at once at most, and an upload
+  that stalls for 30 seconds is ended. The search waits while any channel is
+  live or connected, then runs at the lowest priority, one at a time. The
+  club site's server collects the result with a stats token from
+  `GET /api/viewing/<channel id>/find/<search id>` (`queued`, `reading`,
+  `done` or `failed`). Files are kept in `data/find-uploads/` only until
+  they're read (a search still waiting after 24 hours is failed and its files
+  deleted), and a result for an hour after the search finishes.
+
+  The upload address must skip Cloudflare: in Cloudflare's DNS, add an **A**
+  record for `upload.<your host>` (and `upload.dev.<your host>` for dev)
+  pointing at the server, with the proxy **off** (grey cloud, "DNS only").
+  Caddy (`caddy/Caddyfile`) gets its certificate and passes on only the
+  upload request (and its `OPTIONS` check), 510 MB at most; anything else
+  there is 404, in Caddy and again in the app (`uploadHost.js`).
+
+### Live events and stream checks
+
+`streamWatch.js` watches each live Signed Tokens channel every 2 seconds:
+the RTMP server's stats for data arriving and the bitrate, and a low-priority
+ffmpeg (`streamCheck.js`, nice 19, one thread) reading only keyframes from
+the internal HLS, scaled to 64×36, and the sound at 8 kHz. That's about 1% of
+one CPU core per channel. From those it works out the state (`offline`,
+`live`, `dropped` after 10 seconds without data, back after 5) and four
+checks: `no_sound` (20 s), `black_picture` (15 s), `frozen_picture` (30 s)
+and `weak_connection` (30 s). The picture checks need a 2-second keyframe
+interval in the encoder; the state is kept in `data/stream-watch.json` so a
+restart doesn't resend events.
+
+- `GET /api/viewing/<channel id>/status` (stats token, its own 60 a minute)
+  returns all of it.
+- If **Signed Tokens → Manage → Live events** has an address, each change is
+  POSTed to it as JSON (`clubEvents.js`): `stream.started`,
+  `stream.dropped`, `stream.recovered`, `stream.ended`,
+  `stream.problem_started`, `stream.problem_cleared`, and `test`. Each is
+  signed (`RWP-Signature: t=…,v1=…`, HMAC-SHA256 of `rwp-event.<t>.<body>`
+  with the signing secret, and the previous secret too while it still
+  works), tried again after 5 s, 15 s, 1 min, 5 min and 15 min, and sent in
+  order. The address must be https and resolve to a public address, which
+  is checked again on every send (redirects aren't followed). It's stored
+  encrypted, like the secret. Waiting events are kept in
+  `data/club-events.json`.
+
+### Messages from the player
+
+The video and audio players (`public/player-messages.js`) tell the club
+site's page what they're doing with `postMessage`: `{ source: "rwp-player",
+version: 1, channel, media, state, since, error, muted }`, sent on a change,
+every 15 seconds and when the page asks (`get_state`). They send only to the
+page's exact origin (from `location.ancestorOrigins`, or the referrer in
+Firefox), and only if it's https on one of the club site's domains. No token
+or member ID is ever in them. The refusal page sends `refused` or `expired`.
 - **Signed Tokens → Viewing records** shows those match summaries, looks up a viewer, deletes everything
   held for one viewer ID (viewing records and Stats rows), and sets how long
   records are kept (24 months unless changed; older ones are deleted
@@ -803,7 +862,11 @@ actually the command you reach for.
 player and stats tokens are accepted, the viewing records counting rules
 (never going down, no time counted twice, lost contact, broadcast drops,
 retention), the club site's endpoint and its errors, Stats keeping no IP
-address for members, and title quotes. Each test uses its own throwaway data
+address for members, title quotes, live events (signatures, retries, the
+drop timings against a stand-in RTMP server, private addresses refused), the
+stream status, and direct uploads (the upload address answering nothing
+else, CORS, single-use tokens, the queue waiting while something's live, and
+the same answer as `POST /find`). Each test uses its own throwaway data
 folder, so it never touches `backend/data`.
 
 ```bash

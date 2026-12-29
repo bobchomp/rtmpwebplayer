@@ -73,7 +73,8 @@ function decrypt(value, k) {
 
 // Every credential in db.json: each value of db.youtubeTokens and
 // db.facebookTokens, and the Signed Tokens secrets and watermark key of each
-// account. Calls fn(value) and stores what it returns.
+// account, and its events address (its query string may hold a key).
+// Calls fn(value) and stores what it returns.
 function eachCredential(db, fn) {
   ['youtubeTokens', 'facebookTokens'].forEach((name) => {
     const map = db[name];
@@ -81,7 +82,7 @@ function eachCredential(db, fn) {
     Object.keys(map).forEach((id) => { map[id] = fn(map[id]); });
   });
   Object.values(db.tokenSettings || {}).forEach((s) => {
-    ['secret', 'previousSecret', 'watermarkKey'].forEach((field) => {
+    ['secret', 'previousSecret', 'watermarkKey', 'eventsUrl'].forEach((field) => {
       if (s[field]) s[field] = fn(s[field]);
     });
   });

@@ -53,6 +53,8 @@ function getSettings(account) {
     domains: s.domains || [],
     siteUrl: s.siteUrl || '',
     refusalMessage: s.refusalMessage || DEFAULT_REFUSAL_MESSAGE,
+    // Live events (clubEvents.js): the address with its query string hidden.
+    eventsUrl: s.eventsUrl ? require('./clubEvents').shown(s.eventsUrl) : '',
     // How long viewing records are kept (see viewing.js).
     viewingKeepMonths: [6, 12, 24, 36].includes(s.viewingKeepMonths) ? s.viewingKeepMonths : 24,
   };
@@ -406,8 +408,15 @@ function refusal(reason, account) {
   return Object.assign(base, { message: settings.refusalMessage, linkText: 'Get a TV pass' });
 }
 
-// A whole page, shown instead of the player.
-function refusalPage(info) {
+// A whole page, shown instead of the player. With messages ({ channel,
+// media, state, error }, for a Signed Tokens channel), it tells the club
+// site's page why, like the players do (public/player-messages.js).
+function refusalPage(info, messages = null) {
+  let script = '';
+  if (messages) {
+    const domains = getSettings(messages.owner).domains.join(',');
+    script = `<script src="/player-messages.js" data-channel="${escapeHtml(messages.channel)}" data-media="${escapeHtml(messages.media)}" data-domains="${escapeHtml(domains)}" data-state="${escapeHtml(messages.state)}" data-error="${escapeHtml(messages.error || '')}"></script>`;
+  }
   const link = info.siteUrl
     ? `<a href="${escapeHtml(info.siteUrl)}" target="_top" rel="noopener">${escapeHtml(info.linkText)}</a>`
     : '';
@@ -420,7 +429,7 @@ function refusalPage(info) {
   p { margin: 0; max-width: 34em; font-size: 18px; font-weight: 600; }
   a { color: #0E0F11; background: #fff; padding: 10px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; }
 </style></head>
-<body><main><p>${escapeHtml(info.message)}</p>${link}</main></body></html>`;
+<body><main><p>${escapeHtml(info.message)}</p>${link}</main>${script}</body></html>`;
 }
 
 // The frame-ancestors rule for a Signed Tokens channel: only the account's

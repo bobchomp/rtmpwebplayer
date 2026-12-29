@@ -305,6 +305,31 @@
     </section>
 
     <section class="panel tokens-panel">
+      <h3>Live events</h3>
+      <p class="hint">The club site's server is told straight away when the stream starts, drops, comes back, ends, or has a problem with its picture or sound. See <b>Live events</b> in the documentation.</p>
+      <div class="tokens-settings">
+        <label>Send events to
+          <span class="hint">An https address on the club site's server. Anything after a ? is kept as typed but never shown again, so it can hold a key.</span>
+          <input type="text" id="events-address-input" placeholder="For example: https://clubtv.example.com/api/stream-events">
+        </label>
+        <p class="hint" id="events-address-current"></p>
+        <div class="tokens-settings-actions">
+          <span class="hint" id="events-status"></span>
+          <button type="button" class="secondary danger hidden" id="events-remove-btn">Stop sending</button>
+          <button type="button" class="secondary hidden" id="events-test-btn">Send a test event</button>
+          <button type="button" id="events-save-btn">Save</button>
+        </div>
+        <div class="hidden" id="events-list-wrap">
+          <h4>Last 20 events</h4>
+          <table class="tokens-fields events-table">
+            <thead><tr><th>Time</th><th>Type</th><th>Status</th><th>Tries</th></tr></thead>
+            <tbody id="events-list"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel tokens-panel">
       <h3>Try a test token</h3>
       <p class="hint">Try a channel's player as a member would, without the club site. The token lasts 2 hours and counts in Stats as viewer <b>dashboard-test</b>. Open it on two devices to try one device at a time.</p>
       <div class="tokens-settings">
@@ -458,7 +483,7 @@
       <section class="panel">
         <h2>Signed Tokens: documentation</h2>
         <p>Signed Tokens let a channel's stream be watched only by people your own website lets in, such as paying members of a club. Your website's server makes a short <b>signed token</b> for each member and puts it in the player link. The player checks the token and plays, or explains why it can't.</p>
-        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here. Making tokens needs no API call. The API calls are all optional: reading viewing records and match summaries, and finding the viewer behind a leaked recording (see Viewing records and Find the viewer below).</p>
+        <p>This page is written for the club site's developer, and for an AI assistant helping them. Everything needed to build the club side is here. Making tokens needs no API call. The API calls and events are all optional: reading viewing records and match summaries, finding the viewer behind a leaked recording, the stream's status and live events, and messages from the player (see below).</p>
         <ul>
           <li><b>One shared secret</b>, kept on the club site's server.</li>
           <li><b>One token per member per page load</b>, signed with that secret (a standard JWT, HS256).</li>
@@ -974,6 +999,196 @@ files: one or more pictures or clips</code></pre>
       </section>
 
       <section class="panel">
+        <h3>Find the viewer: clips from the admin's browser</h3>
+        <p>Phone recordings are often over 100 MB, which is more than the club site's own server may accept. So the admin's browser can send the clips straight to this app instead, at a separate upload address, and the club site's server collects the answer afterwards. The search and its answer are the same as above.</p>
+        <ol>
+          <li>The club site's server makes an <b>upload token</b> for this one search and gives it to the admin's page.</li>
+          <li>The admin's browser sends the files to the upload address with that token, and gets back a <code>search_id</code>.</li>
+          <li>The club site's server asks for that search's result with a stats token, every few seconds, until it's <code>done</code> or <code>failed</code>.</li>
+        </ol>
+        <p>Searches never take time from a live stream. While any channel on this app is live, an upload is still accepted, but its search waits (<code>queued</code>) and runs once nothing is live. During a match the answer may come only after the final whistle.</p>
+        <h4>The upload token</h4>
+        <p>A JWT signed with the same secret, made on the club site's server for an admin only:</p>
+        <pre><code>{ "scope": "find:upload", "ch": "{CHANNEL_ID}", "jti": "{unique ID}", "iat": {now}, "exp": {now + 600},
+  "from": "2027-01-09", "to": "2027-01-09" }</code></pre>
+        <ul>
+          <li><code>scope</code> exactly <code>find:upload</code>. It can't play the stream or read anything, and player and stats tokens can't upload.</li>
+          <li><code>ch</code>: the channel. <code>jti</code>: a new unique ID each time, up to 100 characters. Each token can be used for one accepted upload. If an upload fails partway, it can be sent again with the same token until it expires.</li>
+          <li><code>iat</code> and <code>exp</code> required, at most 15 minutes apart. They're checked when the upload starts, so a slow upload doesn't run out partway.</li>
+          <li><code>from</code>, <code>to</code>: optional, as for <code>POST /find</code>. They're taken from the token only.</li>
+        </ul>
+        <h4>Upload</h4>
+        <pre><code>POST <span class="docs-upload-base"></span>/api/viewing/{CHANNEL_ID}/find/uploads
+Authorization: Bearer {UPLOAD_TOKEN}
+Content-Type: multipart/form-data
+
+files: one or more pictures or clips</code></pre>
+        <ul>
+          <li>The upload address is <code class="docs-upload-base"></code>. It isn't behind Cloudflare, so the 100 MB limit doesn't apply. It answers only this request (and the browser's <code>OPTIONS</code> check before it); anything else there is <code>404</code>.</li>
+          <li>Up to 12 files, 200 MB each and 500 MB in all, of the same kinds as <code>POST /find</code>.</li>
+          <li>Only from a page on one of the club site's allowed domains (it's checked against the browser's <code>Origin</code>). Replies carry the CORS headers for that domain, and <code>Retry-After</code> can be read.</li>
+          <li>The token, the domain, the 20 searches an hour (shared with <code>POST /find</code>) and the size are all checked before any of the files are read. An upload that stops sending for 30 seconds is ended.</li>
+          <li>Reply <code>202</code> <code>{ "search_id": "find_…" }</code>.</li>
+        </ul>
+        <pre><code>// In the admin's page (the token comes from the club site's server):
+const form = new FormData();
+for (const file of input.files) form.append('files', file);
+const r = await fetch('<span class="docs-upload-base"></span>/api/viewing/{CHANNEL_ID}/find/uploads', {
+  method: 'POST', headers: { Authorization: 'Bearer ' + uploadToken }, body: form,
+});
+const { search_id } = await r.json(); // send this to the club site's server</code></pre>
+        <table class="tokens-fields">
+          <thead><tr><th>Status</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td><code>400</code></td><td>No files, more than 12, not multipart form data with the files in <code>files</code>, or bad dates in the token.</td></tr>
+            <tr><td><code>401</code></td><td>No upload token, or it's not valid, is for another channel, has expired, lasts over 15 minutes, or has already been used.</td></tr>
+            <tr><td><code>403</code></td><td>The page isn't on one of the club site's allowed domains.</td></tr>
+            <tr><td><code>404</code></td><td>Not a Signed Tokens channel, or not the upload request.</td></tr>
+            <tr><td><code>413</code></td><td>A file is over 200 MB, or all of them over 500 MB.</td></tr>
+            <tr><td><code>429</code></td><td>Over 20 searches an hour for the account. Wait for <code>Retry-After</code> seconds.</td></tr>
+            <tr><td><code>503</code></td><td>Two uploads are already arriving, or the server is low on disk space. Try again after <code>Retry-After</code> seconds.</td></tr>
+          </tbody>
+        </table>
+        <h4>The result</h4>
+        <pre><code>GET <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}/find/{SEARCH_ID}
+Authorization: Bearer {STATS_TOKEN}</code></pre>
+        <pre><code>{ "status": "done", "result": { …the same reply as POST /find… }, "error": null }</code></pre>
+        <table class="tokens-fields">
+          <thead><tr><th><code>status</code></th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>queued</code></td><td>Waiting: something is live, or another search is running.</td></tr>
+            <tr><td><code>reading</code></td><td>Being read now.</td></tr>
+            <tr><td><code>done</code></td><td>Finished: <code>result</code> is the reply <code>POST /find</code> gives, and the files have been deleted.</td></tr>
+            <tr><td><code>failed</code></td><td><code>error</code> says why: <code>unreadable</code> (none of the files could be read), <code>expired</code> (still waiting after 24 hours; the files were deleted) or <code>other</code> (something went wrong, including the app restarting while it read). <code>result</code> is <code>null</code>.</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>On the main address, with a stats token: server-side only, no CORS. An upload token can't read it.</li>
+          <li>A finished search is kept for an hour after it finishes, then <code>404</code>. <code>404</code> also for an unknown ID or another account's search.</li>
+          <li>The same 60 requests a minute as viewing records. Every 5 seconds is plenty.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Live events</h3>
+        <p>This app can tell the club site's server when the stream starts, drops, comes back or ends, and when the picture or sound looks wrong, so the club site can update its match page or alert someone. Put the address under <b>Signed Tokens → Manage → Live events</b>. It must be https and on the public internet. A query string is kept, so it can carry a key of the club site's own (it's never shown again after saving).</p>
+        <h4>Request</h4>
+        <pre><code>POST {the events address}
+Content-Type: application/json
+RWP-Signature: t=1736438400,v1=5f2c…
+
+{
+  "id": "evt_Q2x8RkLm4TzP0aWc",
+  "type": "stream.dropped",
+  "channel": "{CHANNEL_ID}",
+  "at": "2027-01-09T15:12:41.000Z",
+  "problem": null,
+  "status": { …the stream status, as below, when the event was made… }
+}</code></pre>
+        <table class="tokens-fields">
+          <thead><tr><th><code>type</code></th><th>When</th><th><code>at</code></th></tr></thead>
+          <tbody>
+            <tr><td><code>stream.started</code></td><td>The channel goes live, about 15 seconds after the encoder connects. A connection that goes within 10 seconds sends nothing.</td><td>When it went live</td></tr>
+            <tr><td><code>stream.dropped</code></td><td>No data from the encoder for 10 seconds. Sent as soon as the 10 seconds are up, even if the encoder closed the connection first.</td><td>When the data stopped</td></tr>
+            <tr><td><code>stream.recovered</code></td><td>Data back for 5 seconds after a drop.</td><td>When it came back</td></tr>
+            <tr><td><code>stream.ended</code></td><td>5 minutes after a drop, if it didn't come back.</td><td>When the data stopped</td></tr>
+            <tr><td><code>stream.problem_started</code></td><td>A check below starts failing. <code>problem</code> is its code.</td><td>When it began failing</td></tr>
+            <tr><td><code>stream.problem_cleared</code></td><td>That check has passed for 10 seconds.</td><td>When it began passing</td></tr>
+            <tr><td><code>test</code></td><td><b>Send a test event</b> in the dashboard.</td><td>Now</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Each event is sent once, in order. When the stream drops, its problems end with it and no <code>problem_cleared</code> is sent; the checks start again when it recovers.</li>
+          <li>Any <code>2xx</code> within 10 seconds counts as delivered. Otherwise it's tried again after 5 seconds, 15 seconds, 1 minute, 5 minutes and 15 minutes, then given up. Later events wait until the earlier one is delivered or given up. Every try has the same <code>id</code> and body, so use <code>id</code> to ignore repeats.</li>
+          <li>Changing or removing the address drops events still waiting. The dashboard shows the last 20 and how each went.</li>
+        </ul>
+        <h4>Checking the signature</h4>
+        <p><code>v1</code> is HMAC-SHA256 with the signing secret, in hex, of <code>rwp-event.</code> + <code>t</code> + <code>.</code> + the exact body as received. For 24 hours after a new secret is made, there's a <code>v1</code> for each secret: accept the event if any one matches. Refuse it if <code>t</code> is more than 5 minutes from now.</p>
+        <pre><code>// Node, with the body as received (before parsing):
+const crypto = require('crypto');
+function eventOk(header, rawBody, secret) {
+  const t = Number((/(?:^|,)t=(\d+)/.exec(header) || [])[1]);
+  if (!t || Math.abs(Date.now() / 1000 - t) > 300) return false;
+  const want = crypto.createHmac('sha256', secret).update(`rwp-event.${t}.${rawBody}`).digest();
+  return [...header.matchAll(/v1=([0-9a-f]{64})/g)].some((m) =>
+    crypto.timingSafeEqual(Buffer.from(m[1], 'hex'), want));
+}</code></pre>
+      </section>
+
+      <section class="panel">
+        <h3>Stream status</h3>
+        <p>The same checks, on request: whether the stream is live and how it looks now.</p>
+        <pre><code>GET <span class="docs-base"></span>/api/viewing/{CHANNEL_ID}/status
+Authorization: Bearer {STATS_TOKEN}</code></pre>
+        <pre><code>{
+  "checked_at": "2027-01-09T15:20:02.000Z",
+  "state": "live",
+  "since": "2027-01-09T15:13:05.000Z",
+  "broadcast": { "started_at": "2027-01-09T14:58:10.000Z", "ended_at": null,
+                 "gaps": [{ "from": "2027-01-09T15:12:41.000Z", "to": "2027-01-09T15:13:05.000Z" }] },
+  "video": { "width": 1920, "height": 1080, "fps": 50, "bitrate_kbps": 5800 },
+  "audio": { "present": true, "level_db": -18.4, "bitrate_kbps": 160 },
+  "problems": [{ "code": "no_sound", "since": "2027-01-09T15:19:30.000Z" }],
+  "not_checked": [],
+  "audio_player_on": true
+}</code></pre>
+        <ul>
+          <li><code>state</code>: <code>offline</code>, <code>live</code> or <code>dropped</code> (no data for 10 seconds, for up to 5 minutes), and <code>since</code> when. <code>broadcast</code> as in viewing records, or <code>null</code>.</li>
+          <li><code>video</code> and <code>audio</code> are what the encoder is sending, or <code>null</code> when not live. <code>level_db</code>: the sound's level over the last second or so, in dBFS (0 is the loudest, down to -100), or <code>null</code>.</li>
+          <li><code>problems</code>: the checks failing now, each <code>since</code> when it began failing. <code>not_checked</code>: checks that can't run at the moment (for example, no recent picture to look at). <code>audio_player_on</code>: whether the channel's Audio player output is on.</li>
+          <li>The same stats token as viewing records, with its own 60 requests a minute. Every 10 seconds is plenty. <code>404</code> if it's not a Signed Tokens channel of this account.</li>
+        </ul>
+        <table class="tokens-fields">
+          <thead><tr><th>Code</th><th>Means</th><th>After</th></tr></thead>
+          <tbody>
+            <tr><td><code>no_sound</code></td><td>The sound is below -60 dBFS, or the stream has no sound track.</td><td>20 seconds</td></tr>
+            <tr><td><code>black_picture</code></td><td>Almost all of the picture (98%) is black.</td><td>15 seconds</td></tr>
+            <tr><td><code>frozen_picture</code></td><td>The picture hasn't changed at all.</td><td>30 seconds</td></tr>
+            <tr><td><code>weak_connection</code></td><td>The video arrives at under half its usual rate for this broadcast, or less than real time is arriving.</td><td>30 seconds</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>The picture checks look at keyframes only, so they need a <b>keyframe interval of 2 seconds</b> in the encoder (in OBS: Settings → Output → Streaming → Keyframe Interval: 2). With a longer interval they still work but notice and clear a problem later, by up to one interval. Above 15 seconds the picture checks can't run and show in <code>not_checked</code>.</li>
+          <li><code>frozen_picture</code> compares whole pictures, so it can't spot a frozen camera behind a moving clock or scoreboard overlay: the overlay changing counts as the picture moving.</li>
+          <li>A still or black picture needs far fewer bits, so while either is reported, only the "less than real time" part of <code>weak_connection</code> counts.</li>
+          <li>The checks run at the lowest priority on the server and never affect the stream.</li>
+        </ul>
+      </section>
+
+      <section class="panel">
+        <h3>Messages from the player</h3>
+        <p>The player tells the club site's page around it what it's doing, so the page can show its own messages or buttons. It sends with <code>postMessage</code> to the page's exact origin, and only when that's https on one of the allowed domains. Nothing is sent to any other page, and messages never include the token or the member ID.</p>
+        <pre><code>{ "source": "rwp-player", "version": 1, "channel": "{CHANNEL_ID}", "media": "video",
+  "state": "playing", "since": "2027-01-09T15:01:12.000Z", "error": null, "muted": false }</code></pre>
+        <table class="tokens-fields">
+          <thead><tr><th><code>state</code></th><th>Means</th></tr></thead>
+          <tbody>
+            <tr><td><code>waiting</code></td><td>Not live yet (or offline for under 5 minutes).</td></tr>
+            <tr><td><code>ready</code></td><td>Live, and the play button is showing.</td></tr>
+            <tr><td><code>loading</code></td><td>Starting or picking up again.</td></tr>
+            <tr><td><code>playing</code></td><td>Playing.</td></tr>
+            <tr><td><code>paused</code></td><td>The member paused it.</td></tr>
+            <tr><td><code>frozen</code></td><td>Meant to be playing, but stuck.</td></tr>
+            <tr><td><code>error</code></td><td><code>error</code> says what: <code>network</code>, <code>media</code>, <code>blocked_country</code> or <code>other</code>.</td></tr>
+            <tr><td><code>other_device</code></td><td>Stopped because the member opened it somewhere else.</td></tr>
+            <tr><td><code>expired</code></td><td>The token has run out.</td></tr>
+            <tr><td><code>refused</code></td><td>The token wasn't accepted.</td></tr>
+            <tr><td><code>ended</code></td><td>Offline for 5 minutes after being live.</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>Sent when the state changes, and every 15 seconds. <code>since</code> is when it took that state. <code>media</code> is <code>audio</code> from the audio player.</li>
+          <li>The page can ask for it at any time by sending <code>{ "source": "rwp-page", "version": 1, "type": "get_state" }</code> to the iframe.</li>
+          <li>In Firefox the player learns the page's origin from the referrer, so the page mustn't send <code>Referrer-Policy: no-referrer</code> (the usual <code>strict-origin-when-cross-origin</code> is fine).</li>
+        </ul>
+        <pre><code>addEventListener('message', (e) => {
+  if (e.origin !== '<span class="docs-base"></span>' || !e.data || e.data.source !== 'rwp-player') return;
+  showPlayerState(e.data.state, e.data.error);
+});
+iframe.contentWindow.postMessage({ source: 'rwp-page', version: 1, type: 'get_state' }, '<span class="docs-base"></span>');</code></pre>
+      </section>
+
+      <section class="panel">
         <h3>Security</h3>
         <ul>
           <li>Anyone with the secret can make tokens. Keep it only in the club site's server settings, never in a web page, browser code, an app or a public repository.</li>
@@ -997,6 +1212,9 @@ files: one or more pictures or clips</code></pre>
             <tr><td>Different members knock each other off</td><td>They share a <code>sub</code></td><td>Use a unique ID per member.</td></tr>
             <tr><td>A player link plays when opened directly</td><td>You're signed in to this dashboard as the channel's owner</td><td>Expected for the owner. Test in a private window.</td></tr>
             <tr><td>The viewing records request gets <code>401</code></td><td>The stats token has no <code>"scope": "stats:read"</code>, lasts over 5 minutes, has no <code>iat</code>, or the server's clock is out</td><td>Make a fresh one for each request with <code>exp = iat + 60</code>; check the server's clock.</td></tr>
+            <tr><td>Live events don't arrive</td><td>The address isn't reachable from the internet, answers slowly, or doesn't answer <code>2xx</code></td><td>Press <b>Send a test event</b> under Manage → Live events and read the result in the list. Answer within 10 seconds, before any slow work.</td></tr>
+            <tr><td>Every live event fails the signature check</td><td>It's checked against the parsed and re-written body, not the exact bytes received</td><td>Check the raw body. Most frameworks have an option to keep it.</td></tr>
+            <tr><td>The admin's upload gets <code>403</code>, or the browser reports a CORS error</td><td>The page isn't on an allowed domain, or isn't https</td><td>Upload from a page on an allowed domain. <code>401</code> means the upload token instead.</td></tr>
             <tr><td>Nothing plays, no message</td><td>The stream isn't live yet</td><td>The player goes live by itself once streaming starts.</td></tr>
           </tbody>
         </table>
