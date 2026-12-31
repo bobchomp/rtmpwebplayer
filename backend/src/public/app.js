@@ -500,6 +500,7 @@
   var settingsPromptThumbnail = document.getElementById('settings-prompt-thumbnail');
   var settingsQuoteTitles = document.getElementById('settings-quote-titles');
   var settingsShowTitles = document.getElementById('settings-show-titles');
+  var settingsLiveBadge = document.getElementById('settings-live-badge');
   // With titles off, the two settings about them are hidden.
   function syncTitleSettings() {
     document.getElementById('settings-prompt-titles-row').classList.toggle('hidden', !settingsShowTitles.checked);
@@ -2068,6 +2069,7 @@
           promptThumbnail: settingsPromptThumbnail.checked,
           quoteTitles: settingsQuoteTitles.checked,
           showTitles: settingsShowTitles.checked,
+          showLiveBadge: settingsLiveBadge.checked,
           lowVersion: settingsLowVersion.checked,
         }),
       }); })
@@ -2325,6 +2327,7 @@
     settingsQuoteTitles.checked = c.quoteTitles !== false;
     settingsShowTitles.checked = c.showTitles !== false;
     syncTitleSettings();
+    settingsLiveBadge.checked = c.showLiveBadge !== false;
     settingsLowVersion.checked = c.lowVersion === true;
     var watermarkSection = settingsWatermarkCorner.closest('.settings-section');
     watermarkSection.classList.toggle('disabled', !tokensMode);

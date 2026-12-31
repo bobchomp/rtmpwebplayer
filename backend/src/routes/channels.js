@@ -175,8 +175,9 @@ router.patch('/:id/settings', requireAuth, (req, res) => {
   else if (body.lowVersion === false) delete channel.lowVersion;
   // The title and live thumbnail prompts: on unless switched off, so only
   // false is stored.
-  // Quotes round the title likewise, and showing a title at all (channelText.js).
-  ['promptTitles', 'promptThumbnail', 'quoteTitles', 'showTitles'].forEach((key) => {
+  // Quotes round the title likewise, and showing a title at all (channelText.js),
+  // and the LIVE badge in the player's top-left corner.
+  ['promptTitles', 'promptThumbnail', 'quoteTitles', 'showTitles', 'showLiveBadge'].forEach((key) => {
     if (body[key] === true) delete channel[key];
     else if (body[key] === false) channel[key] = false;
   });
@@ -633,6 +634,9 @@ router.get('/:id/status', (req, res) => {
     lastLiveAt: channel.lastLiveAt,
     coverUrl: channel.activeCoverImage ? `/uploads/${channel.activeCoverImage}` : null,
     liveThumbnailUrl: channel.activeLiveThumbnail ? `/uploads/${channel.activeLiveThumbnail}` : null,
+    // The LIVE badge in the player's corner (Settings), so turning it off
+    // reaches players already open.
+    liveBadge: channel.showLiveBadge !== false,
   });
 });
 

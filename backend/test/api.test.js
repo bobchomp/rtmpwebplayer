@@ -80,6 +80,17 @@ test('titles are quoted unless the channel\'s setting is off', async () => {
   assert.equal(await save('Ross County v East Kilbride'), 'Ross County v East Kilbride');
 });
 
+test('the LIVE badge shows unless the channel\'s setting is off', async () => {
+  const status = async () => (await (await fetch(`${app.url}/api/channels/c1/status`)).json()).liveBadge;
+  assert.equal(await status(), true);
+  await app.api('/api/channels/c1/settings', { method: 'PATCH', body: JSON.stringify({ showLiveBadge: false }) });
+  assert.equal(app.readDb().channels.c1.showLiveBadge, false);
+  assert.equal(await status(), false);
+  await app.api('/api/channels/c1/settings', { method: 'PATCH', body: JSON.stringify({ showLiveBadge: true }) });
+  assert.equal(app.readDb().channels.c1.showLiveBadge, undefined, 'on is the default, so not stored');
+  assert.equal(await status(), true);
+});
+
 test('the dashboard needs a sign-in, and pages ask for versioned files', async () => {
   const anon = await fetch(`${app.url}/api/stats`);
   assert.equal(anon.status, 401);
