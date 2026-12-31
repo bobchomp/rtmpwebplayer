@@ -257,6 +257,11 @@
   var video = document.getElementById('video');
   var offlineLabel = document.getElementById('offline-label');
   var liveBadge = document.getElementById('live-badge');
+  // The LIVE badge can be turned off in the channel's Settings; the status
+  // poll keeps this up to date.
+  var showLiveBadge = __LIVE_BADGE_JSON__;
+  var liveBadgeUp = false;
+  function syncLiveBadge() { liveBadge.style.display = liveBadgeUp && showLiveBadge ? 'block' : 'none'; }
   var thumbOverlay = document.getElementById('thumb-overlay');
   var titleOverlay = document.getElementById('title-overlay');
   var titleOverlayTitle = document.getElementById('title-overlay-title');
@@ -521,7 +526,8 @@
       clearTimeout(retryTimer);
       retryTimer = null;
     }
-    liveBadge.style.display = 'none';
+    liveBadgeUp = false;
+    syncLiveBadge();
     playButton.style.display = 'none';
     thumbOverlay.style.display = 'none';
     titleOverlay.style.display = 'none';
@@ -644,7 +650,8 @@
     video.load();
 
     clearLoadTrouble();
-    liveBadge.style.display = 'block';
+    liveBadgeUp = true;
+    syncLiveBadge();
     offlineLabel.style.display = 'none';
     playButton.style.display = 'flex';
     thumbOverlay.src = lastLiveThumbnailUrl || lastCoverUrl || DEFAULT_POSTER;
@@ -983,6 +990,8 @@
         }
         updateTitle(data);
         if (isWatchPage) renderWatchInfo(data);
+        showLiveBadge = data.liveBadge !== false;
+        syncLiveBadge();
         lastCoverUrl = data.coverUrl;
         lastLiveThumbnailUrl = data.liveThumbnailUrl;
 
